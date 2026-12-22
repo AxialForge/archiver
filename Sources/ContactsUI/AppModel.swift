@@ -1,0 +1,348 @@
+import ArchiverKit
+import AppKit
+import Contacts
+import ContactsCore
+import Observation
+import UniformTypeIdentifiers
+
+@MainActor @Observable
+final class AppModel {
+    enum Phase: Equatable { case starting, setup, recovery(String), needsKey, failed(String), ready }
+    enum Section: String, CaseIterable, Identifiable {
+        case home = "Overview", contacts = "Contacts", deleted = "Deleted", recent = "Recent Changes", backup = "Backup", settings = "Settings"
+        var id: Self { self }
+        var symbol: String {
+            switch self {
+            case .home: "house"
+            case .contacts: "person.crop.circle"
+            case .deleted: "trash"
+            case .recent: "clock.arrow.circlepath"
+            case .backup: "externaldrive.badge.timemachine"
+            case .settings: "gearshape"
+            }
+        }
+    }
+
+    private(set) var phase = Phase.starting
+    var section = Section.home
+    private(set) var library = Library()
+    private(set) var status: Archive.Status?
+    private(set) var lastRun: Archive.Run?
+    private(set) var settings = AppSettings(options: LaunchOptions.current)
+    private(set) var isChecking = false
+    private(set) var problem: String?
+    var actionProblem: String?
+    var query = ""
+    private(set) var hits: [Archive.Hit]?
+    var selection: Int64? { didSet { if selection != oldValue { chosenEntry = nil; Task { await loadDetail() } } } }
+    private(set) var detail: Archive.Detail?
+    /// The point in the timeline to show. Nil: the newest.
+    var chosenEntry: Int64?
+    let lock = ArchiveLock.shared
+    let place = LaunchOptions.current.place
+    private(set) var backup = BackupModel(options: LaunchOptions.current)
+    var restore: RestoreModel? { didSet { if let restore { latestRestore = restore } } }
+    /// Kept apart from the sheet: when the app quits, macOS closes the sheet before asking whether it may.
+    @ObservationIgnored private(set) var latestRestore: RestoreModel?
+    var export: ExportModel? { didSet { if let export { latestExport = export } } }
+    @ObservationIgnored private(set) var latestExport: ExportModel?
+
+    @ObservationIgnored private let options = LaunchOptions.current
+    @ObservationIgnored private(set) var reader: ArchiveReader?
+    private var lastAttempt: CheckSchedule.Attempt?
+    @ObservationIgnored private var isWindowOpen = false
+    @ObservationIgnored private var starting: Task<Void, Never>?
+    @ObservationIgnored private var changeWait: Task<Void, Never>?
+    private(set) var folder = LaunchOptions.current.archiveFolder
+    var archiveID: String? { reader?.archiveID }
+    var isDemo: Bool { options.demo != nil }
+
+    init() {
+        lock.whenLocked { [weak self] in self?.forgetContent() }
+        guard !isDemo else { return }
+        NotificationCenter.default.addObserver(forName: .CNContactStoreDidChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.contactsChanged() }
+        }
+    }
+
+    var deletedCount: Int { library.people.count { $0.state == .deleted } }
+    var missing: [Archive.Person] { library.people.filter { $0.state == .missing } }
+
+    // MARK: Opening and setting up
+
+    /// Safe to call from anywhere, any number of times.
+    func start() async {
+        if starting == nil { starting = Task { await openOrSetUp() } }
+        await starting?.value
+    }
+
+    private func openOrSetUp() async {
+        if place.isRemembered, Archive.exists(at: folder) { await open() }
+        else if place.isRemembered { phase = .failed("There is no archive in \(folder.path). If it is on another drive, attach that drive, then try again.") }
+        else { phase = .setup }
+    }
+
+    /// Contacts are only read into memory while there is an unlocked window to show them in.
+    func windowOpened() async {
+        isWindowOpen = true
+        if phase == .ready { await refresh() }
+    }
+
+    func windowClosed() {
+        isWindowOpen = false
+        if !lock.isLocked { forgetContent() }
+    }
+
+    @ObservationIgnored private var isHeld = false
+    /// The separate app's archive is where this one would go.
+    var canTakeOver: Bool { !place.isRemembered && Archive.exists(at: folder) }
+
+    func retry() async {
+        isHeld = false
+        if Archive.exists(at: folder) { await open() }
+    }
+
+    private func open() async {
+        let folder = folder, options = options
+        do {
+            reader = ArchiveReader(try await Task.detached { try Archive.open(at: folder, keyStore: options.keyStore) }.value)
+            phase = .ready
+            await refresh()
+        } catch ArchiveError.keyMissing { phase = .needsKey } catch ArchiveError.keychain(let code) {
+            isHeld = true // asking again every half minute would be a flood of password questions
+            phase = .failed("macOS did not hand over the key to this archive (\(code)). Try again, and choose Always Allow when macOS asks.")
+        } catch { phase = .failed("\(error)") }
+    }
+
+    func createArchive() async {
+        if Archive.exists(at: folder) {
+            takeOver()
+            await open()
+            return await check()
+        }
+        if options.demo == nil, !AppleContacts.isAllowed { return }
+        do { phase = .recovery(try Archive.create(at: folder, keyStore: options.keyStore).key.recoveryKey); options.remember(folder: folder) } catch { phase = .failed("\(error)") }
+    }
+
+    func recoveryKeySaved() async {
+        await open()
+        // On by default, as the setup screen says. Settings turns it off.
+        LoginItem.set(true)
+        await check(trigger: "first")
+    }
+
+    func open(with recoveryKey: String) async -> String? {
+        do {
+            let key = try MasterKey(recoveryKey: recoveryKey)
+            try options.keyStore(Archive.open(at: folder, key: key).id).save(key)
+        } catch { return "\(error)" }
+        await open()
+        return nil
+    }
+
+    private func takeOver() {
+        if canTakeOver { place.copyOldSettings(); (settings, backup) = (AppSettings(options: LaunchOptions.current), BackupModel(options: options)) }
+        options.remember(folder: folder)
+        LoginItem.set(true)
+    }
+
+    /// Nil if the owner did not confirm.
+    func recoveryKey() async -> String? {
+        guard let id = reader?.archiveID, await lock.confirm("show the recovery key") else { return nil }
+        return try? options.keyStore(id).load()?.recoveryKey
+    }
+
+    /// Locking drops what was read, so nothing private is left behind the lock screen.
+    private func forgetContent() {
+        (library, hits, query, detail, selection, actionProblem) = (Library(), nil, "", nil, nil, nil)
+        // One that is running, or has just finished, is shown again after unlocking.
+        if export?.phase == .choosing { export = nil }
+        if restore?.isUnderWay != true { restore = nil } // one that has finished still has to be decided on
+        if let reader { Task { await reader.forgetPhotos() } }
+    }
+
+    var canExport: Bool { phase == .ready && !lock.isLocked && !library.people.isEmpty && export == nil && latestExport?.isRunning != true }
+
+    func startExport() {
+        guard canExport else { return }
+        export = ExportModel(options: options, archive: folder, who: section == .deleted ? .deleted : .current)
+    }
+
+    // MARK: Restoring
+
+    func startRestore(from set: URL? = nil) { restore = RestoreModel(options: options, near: folder, source: set) }
+
+    /// Makes a restored archive the one this app uses. The old one stays where it is.
+    func use(_ restored: URL, typedKey: MasterKey?) async -> String? {
+        guard !isChecking, !backup.isRunning else { return "Wait until the check or backup that is running has finished." }
+        do {
+            // On a new Mac the key is not in the Keychain yet.
+            if let typedKey {
+                let id = try Archive.open(at: restored, key: typedKey).id
+                if try options.keyStore(id).load() == nil { try options.keyStore(id).save(typedKey) }
+            }
+        } catch { return "\(error)" }
+        if phase == .setup { LoginItem.set(true) } // as setting up a new archive does
+        forgetContent()
+        (reader, status, lastRun, lastAttempt, problem) = (nil, nil, nil, nil, nil)
+        folder = restored
+        options.remember(folder: restored)
+        phase = .starting
+        await open()
+        return nil
+    }
+
+    // MARK: Reading
+
+    func refresh() async {
+        guard let reader else { return }
+        if !lock.isLocked, isWindowOpen {
+            do {
+                let fresh = try await reader.library()
+                // It may have locked or closed while reading.
+                if !lock.isLocked, isWindowOpen { library = fresh }
+            } catch { problem = "\(error)" }
+            if hits != nil { await search() }
+            await loadDetail()
+        }
+        if let (status, run) = try? await reader.status() { (self.status, lastRun) = (status, run) }
+    }
+
+    private func loadDetail() async {
+        guard !lock.isLocked, let reader, let id = selection else { return detail = nil }
+        let fresh = try? await reader.detail(of: id)
+        if !lock.isLocked, selection == id { detail = fresh }
+    }
+
+    func search() async {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let reader, !text.isEmpty else { return hits = nil }
+        guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+        let found = (try? await reader.search(text)) ?? []
+        if !Task.isCancelled, !lock.isLocked { hits = found }
+    }
+
+    /// From another screen: shows the person, at one point in the timeline if given.
+    func show(_ person: Int64, at entry: Int64? = nil) {
+        query = ""
+        hits = nil
+        section = library.people.first { $0.id == person }?.state == .deleted ? .deleted : .contacts
+        selection = person
+        chosenEntry = entry
+    }
+
+    func photo(_ sha: String) async -> CGImage? { lock.isLocked ? nil : await reader?.photo(sha) }
+
+    // MARK: Checking
+
+    /// macOS sends this in bursts while contacts sync.
+    private func contactsChanged() {
+        guard !settings.isPaused, settings.interval != .never else { return }
+        changeWait?.cancel()
+        changeWait = Task {
+            guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
+            if !settings.isPaused { await check(trigger: "change") }
+        }
+    }
+
+    /// At launch, on wake and by the timer.
+    func checkIfDue() async {
+        if settings.schedule.isDue(after: lastAttempt, now: Date()) { await check(trigger: "timer") }
+        // After the check, so a backup has the latest.
+        guard phase == .ready, !isChecking else { return }
+        backup.warnIfLate()
+        await backup.runIfDue(folder: folder)
+    }
+
+    func check(trigger: String = "manual") async {
+        guard !isChecking, phase == .ready else { return }
+        isChecking = true
+        defer { isChecking = false }
+        // After restoring on a new Mac, setup never got to ask.
+        if !isDemo, AppleContacts.isUndecided { _ = await AppleContacts.askPermission() }
+        let folder = folder, options = options, startedAt = Date()
+        do {
+            _ = try await Task.detached(priority: .utility) {
+                try Checker(archive: try Archive.open(at: folder, keyStore: options.keyStore), source: try options.source()).run(trigger: trigger)
+            }.value
+            (problem, lastAttempt) = (nil, .init(startedAt: startedAt, succeeded: true))
+        } catch {
+            lastAttempt = .init(startedAt: startedAt, succeeded: false)
+            if error as? ArchiveError != .alreadyRunning { problem = "\(error)" }
+        }
+        await refresh()
+        if lastAttempt?.succeeded == true { await bookReminder() }
+    }
+
+    // MARK: The reminder
+
+    private var lastGoodCheck: Date? { status?.lastGoodCheck.map(Date.init(ms:)) }
+
+    func bookReminder() async {
+        guard settings.reminderDays > 0, let lastGoodCheck else { return reminder.cancel() }
+        // macOS asks only once. Do it while the user is looking, not from the background.
+        if isWindowOpen, !isDemo { await reminder.askPermission() }
+        await reminder.book(lastCheck: lastGoodCheck, days: settings.reminderDays)
+    }
+
+    func remindTomorrow() async {
+        if let lastGoodCheck { await reminder.remindTomorrow(lastCheck: lastGoodCheck) }
+    }
+
+    // MARK: Words for the menu bar
+
+    var needsAttention: Bool {
+        if problem != nil || backup.needsAttention || (status?.missing ?? 0) > 0 { return true }
+        switch phase {
+        case .failed, .needsKey: return true
+        default: return false
+        }
+    }
+
+    func nextCheckText(now: Date) -> String {
+        if isChecking { return "running now" }
+        if settings.isPaused { return "paused" }
+        guard let next = settings.schedule.next(after: lastAttempt, now: now) else { return "when you ask" }
+        let minutes = Int((next.timeIntervalSince(now) / 60).rounded(.up))
+        if minutes <= 0 { return "in a moment" }
+        return minutes < 60 ? "in \(minutes) min" : "in \(Int((Double(minutes) / 60).rounded())) hr"
+    }
+
+    var lastCheckText: String {
+        guard let run = lastRun else { return "None yet" }
+        switch run.status {
+        case "ok":
+            let parts = [(run.added, "new"), (run.changed, "changed"), (run.deleted, "deleted"), (run.returned, "back")].filter { $0.0 > 0 }.map { "\($0.0.formatted()) \($0.1)" }
+            return parts.isEmpty ? "Nothing new" : parts.joined(separator: ", ")
+        case "empty": return "No contacts found"
+        case "running": return isChecking ? "Running" : "Interrupted"
+        default: return run.status.capitalized
+        }
+    }
+
+    func confirmMissing() async {
+        guard !lock.isLocked, let reader else { return }
+        do { try await reader.confirmMissing() } catch { actionProblem = "\(error)" }
+        await refresh()
+    }
+
+    // MARK: Taking something out
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    func saveVCard(_ card: CardContent, at time: Int64) async {
+        var photo: Data?
+        if let sha = card.photo {
+            do { photo = try await reader?.photoData(sha) } catch { return actionProblem = "\(error)" }
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.vCard]
+        panel.nameFieldStringValue = VCard.fileName(card, date: Date(ms: time).formatted(.iso8601.year().month().day()))
+        panel.message = "The file is not encrypted. Opening it lets you add the card to Contacts again."
+        guard await panel.begin() == .OK, let url = panel.url else { return }
+        do { try VCard.file(card, photo: photo).write(to: url, options: .atomic) } catch { actionProblem = error.localizedDescription }
+    }
+}

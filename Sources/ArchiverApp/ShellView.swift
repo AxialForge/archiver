@@ -1,0 +1,52 @@
+import ArchiverKit
+import SwiftUI
+
+struct ShellView: View {
+    @Environment(ShellModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            // The content is taken away, not covered.
+            if !model.hasStarted { ProgressView() } else if model.lock.isLocked { LockView() } else {
+                switch model.screen {
+                case .home: HomeView()
+                case .settings: AppSettingsView().toolbar { HomeButton() }
+                case .archive(let kind): model.section(kind).screens.toolbar { HomeButton() }.id(kind)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct HomeButton: ToolbarContent {
+    @Environment(ShellModel.self) private var model
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button { model.show(.home) } label: { Label("Home", systemImage: "square.grid.2x2") }.help("Back to all archives")
+        }
+    }
+}
+
+struct LockView: View {
+    @Environment(ShellModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "lock").font(.system(size: 52)).accessibilityHidden(true)
+            VStack(spacing: 6) {
+                Text("Archives locked").font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text("Checks keep running.").font(.system(size: 14)).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                if model.lock.hasTouchID { Button("Use password") { Task { await model.unlock(passwordOnly: true) } }.controlSize(.large) }
+                Button(model.lock.hasTouchID ? "Unlock with Touch ID" : "Unlock with password") { Task { await model.unlock() } }
+                    .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+            }
+            .disabled(model.lock.isAsking)
+        }
+        // The title bar must not keep the name of what was open.
+        .navigationTitle("Archiver").navigationSubtitle("")
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
