@@ -45,6 +45,15 @@ public final class Fixture {
             """)
     }
 
+    /// Goes on with a home folder that was made before.
+    public init(adding home: URL) throws {
+        self.home = home
+        db = try Database(path: home.appendingPathComponent("Library/Messages/chat.db").path)
+    }
+
+    /// What comes next happens at this time.
+    public func jump(to date: Date) { clock = Int64(date.timeIntervalSince1970) - 978_307_200 }
+
     private func id(_ sql: String, _ value: String) throws -> Int64 { try db.integer(sql, .text(value)) }
 
     @discardableResult

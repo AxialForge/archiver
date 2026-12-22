@@ -13,10 +13,28 @@ ArchiverApp                 home screen, menu bar, window, lock screen, app sett
 
 **The engines stay apart on purpose.** They look alike, since they come from one app, but each has its own database format, and real archives depend on them. Move something to `ArchiverBase` only if it is the same in all four and does not touch what is on disk.
 
+## Insights
+Not an archive. Each section hands out an `InsightFeed`: who, when and which way, never the text of a message. `InsightsCore` matches the addresses to people and counts, with no screens and no database, so all of it can be tested. `People.init` is where matches are decided. Its order matters, and its rule is that unknown is better than wrong.
+
 ## Never change
 - An existing `schema` step. Add a new one.
 - The `…-archiver/v1/…` text in `MasterKey.derive`, or the recovery key format. `OneProcessTests` holds the values of the separate apps.
 - The backup folder names, such as `Message Archiver Backup`.
+
+## The one recovery key
+`KeyFile` (format) and `KeyRing` (state). The archives are not involved: each still has its own random key, and the file only holds those, sealed with the recovery key. That is why taking over an old archive changes nothing in it, and why its old key goes on working.
+- The file is never replaced while the Keychain lacks its key. `startOver` moves it aside.
+- The name has the start of its ID, so two Macs can share a drive.
+- Entries are never removed. An old backup may need them.
+
+## Backups
+`BackupPlaces` is the shared list. Each engine keeps its own folder, history and restore points there, and `follow` keeps its list in step. `BackupTurn` lets one run at a time. Copies are read back when they are written; `verify` reads everything; `repairs` copies anew what `verify` found, and only then sets the bad files aside.
+
+Two Macs can share a backup after a restore. `Snapshot.mac` says who made a restore point, and each thins out only its own.
+
+Nothing in a backup is replaced before the archive's own copy has been read, since that may be the damaged one. A drive that is gone (`unreachable`) is never treated as damage, and must stop a restore.
+
+A damaged database looks exactly like a wrong key. Compare the checksum before blaming the key.
 
 ## One process
 - SQLCipher is started once, by `SQLiteStart`. Four engines starting it on their own could fail.

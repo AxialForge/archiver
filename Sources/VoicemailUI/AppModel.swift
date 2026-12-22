@@ -1,3 +1,4 @@
+import ArchiverBase
 import ArchiverKit
 import AppKit
 import Contacts
@@ -128,6 +129,8 @@ final class AppModel {
             let folder = folder, options = options
             reader = try await Task.detached { ArchiveReader(try Archive.open(at: folder, keyStore: options.keyStore)) }.value
             phase = .ready
+            enrollKey()
+            followPlaces()
             await refreshStatus()
             if isWindowOpen { await windowOpened() }
         } catch ArchiveError.keyMissing { phase = .needsKey } catch ArchiveError.keychain(let code) {
@@ -161,20 +164,28 @@ final class AppModel {
     private func loadContent() async {
         await refresh()
         await backup.readAll() // tells whether iCloud has everything
-        if !hasNames {
-            hasNames = true
-            await loadNames()
-        }
+        await needNames()
     }
+
+    /// Everyone who needs the names waits for the same reading of Contacts.
+    private func needNames() async {
+        guard !hasNames else { return }
+        if naming == nil { naming = Task { await loadNames(); naming = nil } }
+        await naming?.value
+    }
+    @ObservationIgnored private var naming: Task<Void, Never>?
 
     private func loadNames() async {
         let book: NameBook = if let home = options.home { .demo(home: home) } else { await .load() }
-        if !lock.isLocked { names = book }
+        // Names that come after locking are not kept, and are read again.
+        if !lock.isLocked { (names, hasNames) = (book, true) }
     }
 
     /// macOS sends this in bursts while contacts sync.
     private func contactsChanged() async {
-        guard hasNames, isWindowOpen, !lock.isLocked else { return }
+        guard hasNames else { return }
+        // Not on screen: read them again when they are needed.
+        guard isWindowOpen, !lock.isLocked else { hasNames = false; return }
         contactsReload?.cancel()
         contactsReload = Task {
             guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
@@ -187,8 +198,17 @@ final class AppModel {
         isWindowOpen = false
     }
 
+    /// The one recovery key opens this archive too.
+    private func enrollKey() {
+        guard let id = reader?.archiveID, let key = try? options.keyStore(id).load()?.recoveryKey else { return }
+        backup.archiveID = id
+        KeyRing.shared.add(.voicemail, id: id, key: key)
+    }
+
+    func followPlaces() { if phase == .ready { backup.follow(BackupPlaces.shared.places) } }
+
     private func takeOver() {
-        if canTakeOver { place.copyOldSettings(); (settings, backup) = (AppSettings(defaults: LaunchOptions.current.defaults), BackupModel(options: options)) }
+        if canTakeOver { place.copyOldSettings(); (settings, backup) = (AppSettings(defaults: LaunchOptions.current.defaults), BackupModel(options: options)); BackupPlaces.shared.adopt(backup.places) }
         options.remember(folder: folder)
         LoginItem.set(true)
     }
@@ -217,8 +237,13 @@ final class AppModel {
             return await check()
         }
         do {
-            phase = .recovery(try Archive.create(at: folder, keyStore: options.keyStore).key.recoveryKey)
+            let made = try Archive.create(at: folder, keyStore: options.keyStore)
             options.remember(folder: folder)
+            KeyRing.shared.add(.voicemail, id: made.archive.id, key: made.key.recoveryKey)
+            // Only the first archive has something to write down.
+            let isKnown = KeyRing.shared.state == .open
+            if isKnown, KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
+            phase = .recovery(isKnown ? KeyRing.shared.recoveryKey ?? made.key.recoveryKey : made.key.recoveryKey)
         } catch { phase = .failed("\(error)") }
     }
 
@@ -232,7 +257,9 @@ final class AppModel {
 
     func unlock(with recoveryKey: String) async -> String? {
         do {
-            let key = try MasterKey(recoveryKey: recoveryKey)
+            let info = (try? Data(contentsOf: folder.appendingPathComponent("archive.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let own = KeyRing.shared.archiveKey(for: info?["id"] as? String ?? "", typed: recoveryKey, near: BackupPlaces.shared.places.map(\.url))
+            let key = try MasterKey(recoveryKey: own)
             try options.keyStore(Archive.open(at: folder, key: key).id).save(key)
         } catch { return "\(error)" }
         await open()
@@ -241,7 +268,30 @@ final class AppModel {
 
     func sourceState() -> VoicemailSource.State { VoicemailSource.state(home: options.sourceHome, asksMac: (options.place.demo == nil)) }
 
+    // MARK: For the home screen
+
+    func latest() async -> [LatestItem] {
+        guard !lock.isLocked, let library = try? await reader?.library() else { return [] }
+        await needNames()
+        return library.voicemails.filter { $0.mailbox != .spam }.sorted { $0.receivedAt > $1.receivedAt }.prefix(3).map {
+            LatestItem(id: "\($0.id)", kind: .voicemail, symbol: "recordingtape", text: caller($0), detail: $0.transcript ?? "Voicemail, \(Format.length($0.duration))", date: Date(ms: $0.receivedAt))
+        }
+    }
+
+    // MARK: For Insights
+
+    func insightFeed() async -> InsightFeed? {
+        guard phase == .ready, !lock.isLocked else { return nil }
+        await needNames()
+        return try? await reader?.insightFeed(names: names)
+    }
+
+    func reveal(_ kind: InsightFeed.Kind?, _ ref: Int64) { if let v = voicemails.first(where: { $0.id == ref }) { show(v) } }
+
     // MARK: Restoring
+
+    /// One without a sheet of its own. Quitting has to wait for it too.
+    func track(_ r: RestoreModel) { latestRestore = r }
 
     func startRestore(from set: URL? = nil) { restore = RestoreModel(options: options, near: folder, source: set) }
 
@@ -263,7 +313,11 @@ final class AppModel {
         options.remember(folder: restored)
         phase = .starting
         await open()
-        return nil
+        switch phase {
+        case .ready: return nil
+        case .failed(let text): return text
+        default: return "The restored archive could not be opened."
+        }
     }
 
     // MARK: Reading
@@ -357,7 +411,8 @@ final class AppModel {
 
     // MARK: Copies
 
-    func saveCopy(of v: Voicemail) {
+    func saveCopy(of v: Voicemail) { Task { if await lock.confirmExport(), !lock.isLocked { chooseCopy(of: v) } } }
+    private func chooseCopy(of v: Voicemail) {
         guard let r = v.recording else { return }
         let panel = NSSavePanel()
         let day = Date(ms: v.receivedAt).formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
@@ -370,7 +425,8 @@ final class AppModel {
 
     var isExporting: Bool { if case .running? = exporting { true } else { false } }
 
-    func export(_ items: [Voicemail], title: String) {
+    func export(_ items: [Voicemail], title: String) { Task { if await lock.confirmExport(), !lock.isLocked { chooseExport(items, title: title) } } }
+    private func chooseExport(_ items: [Voicemail], title: String) {
         guard !lock.isLocked, phase == .ready, !isExporting, !items.isEmpty else { return }
         let panel = NSOpenPanel()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories, panel.prompt) = (true, false, true, "Export Here")
@@ -490,7 +546,7 @@ final class AppModel {
     // MARK: Words for the sidebar and the menu bar
 
     var needsAttention: Bool {
-        if checkProblem != nil || backup.isLate { return true }
+        if checkProblem != nil || phase == .ready && backup.needsAttention { return true }
         switch phase {
         case .failed, .needsKey: return true
         default: return false

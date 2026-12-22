@@ -311,6 +311,31 @@ final class BackupTests: StoreTestCase {
         }
     }
 
+    func testARepairReplacesWhatIsDamaged() throws {
+        for i in 0..<4 { try add("w\(i)", ago: Double(i)) }
+        try check()
+        func spoil(_ url: URL) throws { var d = try Data(contentsOf: url); d[100] ^= 1; try d.write(to: url) }
+        for style in [BackupSet.Style.files, .packs] {
+            let drive = root.appendingPathComponent("repair-" + style.rawValue)
+            try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+            func run(_ at: Date, repairs: Bool = false) throws -> BackupRunner.Result {
+                let r = BackupRunner(archive: archive, into: drive, style: style)
+                (r.now, r.repairs) = (at, repairs)
+                return try r.run()
+            }
+            _ = try run(Date() - 3 * 86_400)
+            let set = try BackupSet(at: drive)
+            try spoil(style == .files ? set.file(named: archive.media.url(for: XCTUnwrap(all()[0].recording).sha256).lastPathComponent) : XCTUnwrap(set.packs().first).url)
+            try spoil(set.database(of: XCTUnwrap(set.snapshots().first)))
+            XCTAssertEqual(try run(Date()).copiedFiles, 0, "an ordinary backup goes by name and size")
+            XCTAssertFalse(try Restorer(set, key: key).verify().isEmpty)
+            XCTAssertEqual(try run(Date() + 60, repairs: true).copiedFiles, style == .files ? 1 : 4)
+            XCTAssertEqual(try Restorer(set, key: key).verify(), [], style.rawValue)
+            let r = try Restorer(set, key: key).restore(XCTUnwrap(set.snapshots().first), to: root.appendingPathComponent("repaired-" + style.rawValue))
+            XCTAssertEqual([r.voicemails, r.lostMedia], [4, 0])
+        }
+    }
+
     func testDamageIsFound() throws {
         for i in 0..<3 { try add("w\(i)", ago: Double(i)) }
         try check()

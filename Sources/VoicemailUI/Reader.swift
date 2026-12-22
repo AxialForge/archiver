@@ -1,3 +1,4 @@
+import ArchiverBase
 import Foundation
 import VoicemailCore
 
@@ -10,6 +11,11 @@ actor ArchiveReader {
     /// Recordings read back and found whole since the app started.
     private var known = Set<String>()
 
+    func insightFeed(names: NameBook) throws -> InsightFeed {
+        var f = try archive.insightFeed()
+        for a in f.addresses { if let name = names.name(for: a), let card = names.card(for: a) { f.names[a] = .init(name: name, card: card, isCompany: names.isCompany(a), owners: names.owners(of: a)) } }
+        return f
+    }
     func library() throws -> Library { Library(voicemails: try archive.voicemails(), runs: try archive.runs(), safety: try archive.safetyFacts(known: &known)) }
     func setFavorite(_ on: Bool, _ id: Int64) throws { try archive.setFavorite(on, id) }
     func status() throws -> (Archive.Status, Archive.Run?) { (try archive.status(), try archive.runs(limit: 1).first) }

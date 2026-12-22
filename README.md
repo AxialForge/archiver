@@ -16,12 +16,18 @@ Archiver keeps **permanent, encrypted copies of what your Mac's apps let go of**
 | **Contacts** | Every card with its earlier versions, and the ones that were deleted |
 | **Notes** | Apple Notes with the history of each note, and Voice Memos |
 
-Set up only the ones you want. Each has its own encrypted archive, recovery key, schedule and backups, so one can never damage another.
+Set up only the ones you want. Each is a separate encrypted archive, so one can never damage another.
+
+**Insights** connects them: one timeline per person across texts, calls and voicemails, and how contact changes over the years. All of it is worked out on your Mac and kept in memory only.
+
+![Trends](docs/images/trends.jpg)
 
 ## What it does
 - **Archives by itself** from the menu bar, after sleep and at login. Checks only add.
 - **Shows it all** in one window: search, play, compare earlier versions, export.
-- **Backs up**, encrypted, to a drive, a network share or iCloud Drive, and restores with only the recovery key.
+- **Tells you whether everything is safe:** archived, backed up, and recoverable.
+- **Backs up** all of it, encrypted, to the places you choose, checks the backups, and repairs them.
+- **One recovery key** and one backup bring everything back on a new Mac.
 - **Locks** everything behind Touch ID or your Mac password, while checks keep running.
 
 ## Coming from the separate apps?
@@ -36,10 +42,10 @@ No account, no analytics, no ads. The app makes no network connections of its ow
 
 ## Build it yourself
 ```bash
-swift test --parallel   # made-up data only, never your own
+./test.sh               # made-up data only, never your own
 ./build-app.sh          # makes build/Archiver.app
 ```
-Needs Xcode 16 or later. Nothing is downloaded: there are no package dependencies. [How it works inside](docs/Architecture.md).
+Needs Xcode 26 or later. Nothing is downloaded: there are no package dependencies. [How it works inside](docs/Architecture.md).
 
 To look around with made-up data:
 ```bash

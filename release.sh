@@ -8,7 +8,7 @@ NOTES="docs/releases/v$VERSION.md" APP="build/Archiver.app" OUT=build/release DM
 DEVID=$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/{print $2; exit}')
 [[ -n "$DEVID" ]] || { echo "A release needs a Developer ID Application certificate."; exit 1; }
 
-swift test --parallel
+./test.sh
 UNIVERSAL=1 ./build-app.sh
 lipo -archs "$APP/Contents/MacOS/Archiver" | grep -q "x86_64" || { echo "The app is not universal."; exit 1; }
 codesign -d --entitlements - "$APP" 2>/dev/null | grep -q get-task-allow && { echo "This is a debug build."; exit 1; }

@@ -11,7 +11,16 @@ struct CallsView: View {
 
     var body: some View {
         let shown = rows
-        CallTable(rows: shown, selection: $selection, order: $order)
+        ScrollViewReader { scroll in
+            CallTable(rows: shown, selection: $selection, order: $order)
+                .task(id: model.revealedCall) {
+                    guard let call = model.revealedCall else { return }
+                    (kind, query, selection) = (.all, "", [call])
+                    model.revealedCall = nil
+                    try? await Task.sleep(for: .milliseconds(100)) // the table first has to have its rows
+                    scroll.scrollTo(call, anchor: UnitPoint(x: 0, y: 0.5))
+                }
+        }
             .overlay { if shown.isEmpty { ContentUnavailableView("No calls to show", systemImage: "phone", description: Text(model.library.calls.isEmpty ? "The log grows with every check." : "Try another filter.")) } }
             .searchable(text: $query, prompt: "Name, number or place")
             .navigationTitle("Calls")

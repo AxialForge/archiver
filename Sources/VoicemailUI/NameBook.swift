@@ -6,6 +6,9 @@ import Foundation
 struct NameBook: Equatable, Sendable {
     private struct Entry: Equatable { let name: String, card: String, isCompany: Bool }
     private var entries: [String: Entry] = [:]
+    /// Everyone whose card has the address, if that is more than one name. A home phone, for example.
+    private var owners: [String: Set<String>] = [:]
+    func owners(of handle: String) -> Set<String> { owners[Archive.senderKey(handle)] ?? [] }
 
     func name(for handle: String) -> String? { entries[Archive.senderKey(handle)]?.name }
     /// Identifies the contact card, so two people with one name are not mixed up.
@@ -21,7 +24,9 @@ struct NameBook: Equatable, Sendable {
     }
 
     private mutating func add(_ handle: String, _ name: String, _ card: String, isCompany: Bool) {
-        entries[Archive.senderKey(handle)] = Entry(name: name, card: card, isCompany: isCompany)
+        let key = Archive.senderKey(handle)
+        if let other = entries[key], other.name != name { owners[key, default: [other.name]].insert(name) }
+        entries[key] = Entry(name: name, card: card, isCompany: isCompany)
     }
 
     /// Asks for permission the first time. Without it, numbers are shown instead.

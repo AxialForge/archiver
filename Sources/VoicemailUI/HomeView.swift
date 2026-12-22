@@ -73,7 +73,7 @@ private struct Tile: View {
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: symbol).font(.title3).foregroundStyle(.tint).frame(height: 22).accessibilityHidden(true)
             Text(value).font(.title.bold()).monospacedDigit()
-            Text(label).font(.callout).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+            Text(label).font(.callout).foregroundStyle(.secondary).lineLimit(2...4).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10)).contentShape(.rect)
         .accessibilityElement(children: .combine)

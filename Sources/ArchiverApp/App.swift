@@ -28,6 +28,8 @@ struct ArchiverApp: App {
                     ForEach(Array(ArchiveKind.allCases.enumerated()), id: \.element) { n, kind in
                         Button(kind.title) { delegate.show(.archive(kind)) }.keyboardShortcut(KeyEquivalent(Character("\(n + 1)")))
                     }
+                    Button("Insights") { delegate.show(.insights) }.keyboardShortcut("6")
+                    Button("Backups") { delegate.show(.backups) }.keyboardShortcut("5")
                     Divider()
                 }
                 CommandMenu("Archive") { SectionCommands(model: delegate.model) }

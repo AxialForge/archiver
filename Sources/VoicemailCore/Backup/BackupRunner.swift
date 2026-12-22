@@ -10,6 +10,10 @@ public final class BackupRunner {
     /// Bytes copied and bytes to copy.
     public var progress: (Int64, Int64) -> Void = { _, _ in }
     public var isCancelled: () -> Bool = { false }
+    /// After a check found damage: reads what is already there, and copies anew what is bad. Slow, like a check.
+    public var repairs = false
+    /// This Mac, to tell its restore points from another one's.
+    public var mac: String?
     var now = Date()
     var packSize: Int64 = 500_000_000
     var calendar = Calendar.current
@@ -36,17 +40,27 @@ public final class BackupRunner {
         clearLeftovers(set)
 
         // Media first, so that a snapshot never refers to a file the backup lacks.
-        let wanted = try snapshot.rows("SELECT DISTINCT sha256 FROM recording ORDER BY sha256") { archive.media.url(for: $0.text(0) ?? "") }
-        let present = set.style == .packs ? Set(set.packs().flatMap { $0.pack.entries.map(\.name) }) : []
+        let shas = try snapshot.rows("SELECT DISTINCT sha256 FROM recording ORDER BY sha256") { $0.text(0) ?? "" }
+        let badPacks = repairs ? try set.packs().filter { p in try set.isBad { try Files.hash(p.url, isCancelled: isCancelled) == p.pack.sha256 } }.map(\.url) : []
+        let present = set.style == .packs ? Set(set.packs().filter { !badPacks.contains($0.url) }.flatMap { $0.pack.entries.map(\.name) }) : []
+        let bad = repairs && set.style == .files ? try damaged(in: set, of: shas) : []
+        let inBadPacks = Set(set.packs().filter { badPacks.contains($0.url) }.flatMap { $0.pack.entries.map(\.name) })
         var todo: [(url: URL, size: Int64)] = [], missing = 0
-        for url in wanted {
-            let name = url.lastPathComponent
+        for sha in shas {
+            let url = archive.media.url(for: sha), name = url.lastPathComponent, there = Files.size(set.file(named: name))
             guard let size = Files.size(url) else {
                 // Gone from the archive. Fine if the backup still has it.
-                if !(present.contains(name) || Files.size(set.file(named: name)) != nil) { missing += 1 }
+                if !(present.contains(name) || there != nil && !bad.contains(name)) { missing += 1 }
                 continue
             }
-            if set.style == .packs ? !present.contains(name) : Files.size(set.file(named: name)) != size { todo.append((url, size)) }
+            if set.style == .packs ? present.contains(name) : there == size && !bad.contains(name) { continue }
+            // Before anything in the backup is replaced, the archive's own copy has to prove itself. It may be the damaged one.
+            if there != nil || inBadPacks.contains(name), (try? archive.media.read(sha) { _ in }) == nil {
+                let isFine = set.style == .files && (try? archive.media.reading(at: set.mediaFolder).read(sha) { _ in }) != nil
+                if !isFine { missing += 1 }
+                continue
+            }
+            todo.append((url, size))
         }
         let total = todo.reduce(0) { $0 + $1.size } + (Files.size(local) ?? 0)
         try checkSpace(for: total)
@@ -68,15 +82,16 @@ public final class BackupRunner {
         let sha = try Files.copy(local, to: set.snapshotsFolder.appendingPathComponent(name + ".db"), isCancelled: isCancelled)
         let made = BackupSet.Snapshot(
             name: name, createdAt: Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down)), voicemails: Int(try snapshot.integer("SELECT COUNT(*) FROM voicemail")),
-            mediaFiles: wanted.count - missing, missingMedia: missing,
-            size: Files.size(local) ?? 0, sha256: sha)
+            mediaFiles: shas.count - missing, missingMedia: missing,
+            size: Files.size(local) ?? 0, sha256: sha, mac: mac)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         // Written last. From here on the restore point counts.
         do { try encoder.encode(made).write(to: set.snapshotsFolder.appendingPathComponent(name + ".json"), options: .atomic) } catch { throw ArchiveError.cannotWrite(set.folder.path) }
+        if repairs { try setAside(set, packs: badPacks) }
         progress(total, total)
-        set.prune(calendar: calendar)
+        set.prune(calendar: calendar, mac: mac)
         return Result(set: set.folder, snapshot: made, copiedFiles: todo.count, copiedBytes: todo.reduce(0) { $0 + $1.size })
     }
 
@@ -102,12 +117,42 @@ public final class BackupRunner {
         }
     }
 
+    /// Media files that are there but do not read back as what they should be.
+    private func damaged(in set: BackupSet, of shas: [String]) throws -> Set<String> {
+        let store = archive.media.reading(at: set.mediaFolder)
+        return Set(try shas.compactMap { sha in
+            if isCancelled() { throw Cancelled() }
+            let name = store.url(for: sha).lastPathComponent
+            guard Files.size(set.file(named: name)) != nil else { return nil }
+            return try set.isBad { try store.read(sha) { _ in }; return true } ? name : nil
+        })
+    }
+
+    /// Only once the new restore point is complete. Renamed, not deleted: a restore may still get something out of them.
+    private func setAside(_ set: BackupSet, packs: [URL]) throws {
+        let snapshots = try set.snapshots().filter { s in try set.isBad { try Files.hash(set.database(of: s), isCancelled: isCancelled) == s.sha256 } }.map(set.database(of:))
+        // A pack with something that is nowhere else stays: a restore can still read the rest of it.
+        let good = Set(set.packs().filter { !packs.contains($0.url) }.flatMap { $0.pack.entries.map(\.name) })
+        let replaced = set.packs().filter { packs.contains($0.url) && $0.pack.entries.allSatisfy { good.contains($0.name) } }.map(\.url)
+        for url in snapshots + replaced {
+            // The list first: without it, the file no longer counts.
+            for file in [url.deletingPathExtension().appendingPathExtension("json"), url] {
+                let aside = file.appendingPathExtension("damaged")
+                try? FileManager.default.removeItem(at: aside) // an earlier one of ours
+                try? FileManager.default.moveItem(at: file, to: aside)
+            }
+        }
+    }
+
     /// Half-written files of an interrupted backup. Only names this code makes.
     private func clearLeftovers(_ set: BackupSet) {
         guard let all = FileManager.default.enumerator(at: set.folder, includingPropertiesForKeys: nil) else { return }
-        for case let url as URL in all where url.lastPathComponent.hasSuffix(BackupSet.partial) { try? FileManager.default.removeItem(at: url) }
+        let isShared = set.snapshots().contains { $0.mac != nil && $0.mac != mac }
+        /// Another Mac may be writing it at this moment.
+        func isOld(_ url: URL) -> Bool { !isShared || (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate.map { Date().timeIntervalSince($0) > 86_400 } ?? false }
+        for case let url as URL in all where url.lastPathComponent.hasSuffix(BackupSet.partial) && isOld(url) { try? FileManager.default.removeItem(at: url) }
         let listed = Set(set.names(in: set.packsFolder, ending: ".json").map { $0.dropLast(5) })
-        for pack in set.names(in: set.packsFolder, ending: ".pack") where pack.hasPrefix("pack-") && !listed.contains(pack.dropLast(5)) {
+        for pack in set.names(in: set.packsFolder, ending: ".pack") where pack.hasPrefix("pack-") && !listed.contains(pack.dropLast(5)) && isOld(set.packsFolder.appendingPathComponent(pack)) {
             try? FileManager.default.removeItem(at: set.packsFolder.appendingPathComponent(pack))
         }
     }

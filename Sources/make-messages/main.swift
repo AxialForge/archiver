@@ -4,6 +4,7 @@ import Foundation
 // make-fixture <folder> [messages]
 // make-fixture <folder> demo     a few chats that show every kind of message, plus one of 50,000
 // make-fixture <folder> demo-short   the same without the long one
+// make-fixture <folder> demo-trends  the same as demo-short, plus two years of contact with the people of make-contacts, for Insights
 // Writes a made-up home folder. Then try:
 //   message-archiver run --home <folder> --messages <folder>/Library/Messages/chat.db \
 //     --calls "<folder>/Library/Application Support/CallHistoryDB/CallHistory.storedata" --archive <a> --key-file <k>
@@ -11,6 +12,7 @@ let arguments = CommandLine.arguments
 guard arguments.count > 1 else { print("make-fixture <folder> [messages]"); exit(1) }
 if arguments.count > 2, arguments[2].hasPrefix("demo") {
     try makeDemo(at: URL(fileURLWithPath: arguments[1]), withLongChat: arguments[2] == "demo")
+    if arguments[2] == "demo-trends" { try addYears(at: URL(fileURLWithPath: arguments[1])) }
     exit(0)
 }
 let total = arguments.count > 2 ? Int(arguments[2]) ?? 1000 : 1000

@@ -17,6 +17,8 @@ public struct BackupSet: Equatable, Sendable {
         /// Photos the archive lists but could not be copied, because the stored file is damaged or gone.
         public let missingPhotos: Int
         let size: Int64, sha256: String
+        /// Which Mac made it. After a restore, two Macs can share one backup. Older ones do not say.
+        var mac: String?
         public var id: String { name }
     }
 
@@ -75,6 +77,20 @@ public struct BackupSet: Equatable, Sendable {
         .sorted { ($0.createdAt, $0.name) > ($1.createdAt, $1.name) }
     }
 
+    /// The newest one that reads back as it was written.
+    public func newestWhole() -> Snapshot? { snapshots().first { (try? Files.hash(database(of: $0))) == $0.sha256 } }
+
+    var isReachable: Bool { FileManager.default.fileExists(atPath: folder.path) }
+
+    /// True if something cannot be read or is not what it should be: a bad spot on a drive is damage like any other.
+    /// Throws if the whole drive is gone, which is not damage.
+    func isBad(_ isFine: () throws -> Bool) throws -> Bool {
+        do { return try !isFine() } catch let e as Cancelled { throw e } catch {
+            guard isReachable else { throw ArchiveError.unreachable(folder.path) }
+            return true
+        }
+    }
+
     func database(of s: Snapshot) -> URL { snapshotsFolder.appendingPathComponent(s.name + ".db") }
 
     func names(in folder: URL, ending: String) -> [String] {
@@ -101,8 +117,9 @@ public struct BackupSet: Equatable, Sendable {
     }
 
     /// Removes snapshots that are no longer kept. Never touches photos.
-    func prune(calendar: Calendar = .current) {
-        let all = snapshots(), keep = Self.kept(all, calendar: calendar)
+    func prune(calendar: Calendar = .current, mac: String? = nil) {
+        // Another Mac's restore points are not for this one to thin out.
+        let all = snapshots().filter { $0.mac == nil || $0.mac == mac }, keep = Self.kept(all, calendar: calendar)
         for s in all where !keep.contains(s.name) {
             // The list first: a database without it does not count as a snapshot.
             try? FileManager.default.removeItem(at: snapshotsFolder.appendingPathComponent(s.name + ".json"))

@@ -39,6 +39,11 @@ struct BackupDestination: Codable, Identifiable, Equatable {
     var hasWarned = false
     /// When the whole backup was last read back without a problem.
     var verifiedAt: Date?
+    /// What the last full read found, and when it was. Optional, because older versions did not save them.
+    var damage: String?
+    var lastVerifyTry: Date?
+    /// The last repair did not help, so another one at once would not either.
+    var isBeyondRepair: Bool?
     /// Start of the newest backup that was there when it was read back. Anything archived later is not proven.
     var verifiedThrough: Date?
 
@@ -51,6 +56,8 @@ struct BackupDestination: Codable, Identifiable, Equatable {
     var isReachable: Bool { FileManager.default.fileExists(atPath: url.path) }
 
     func isDue(_ now: Date) -> Bool {
+        // A repair does not wait for the next day.
+        if damage != nil, isBeyondRepair != true, schedule != .manual, (lastTry ?? .distantPast) < (lastVerifyTry ?? .distantPast) { return true }
         let last = lastTry.map { CheckSchedule.Attempt(startedAt: $0, succeeded: problem == nil) }
         return CheckSchedule(interval: schedule.interval).isDue(after: last, now: now)
     }
@@ -76,6 +83,8 @@ final class BackupModel {
 
     @ObservationIgnored private let options: LaunchOptions
     @ObservationIgnored private let stop = StopFlag()
+    /// Another Mac may have its backup in the same place.
+    @ObservationIgnored var archiveID: String?
 
     init(options: LaunchOptions) {
         self.options = options
@@ -85,42 +94,42 @@ final class BackupModel {
     private func save() { options.defaults.set(try? JSONEncoder().encode(destinations), forKey: "backupDestinations") }
 
     var isRunning: Bool { running != nil }
-    var isLate: Bool { destinations.contains { $0.isLate(Date()) } }
+    var needsAttention: Bool { destinations.contains { $0.isLate(Date()) || $0.problem != nil || $0.damage != nil } }
     /// For Home. Nil if all is well.
     var advice: String? {
         if destinations.isEmpty { return "Your archive has no backup" }
         if let late = destinations.first(where: { $0.isLate(Date()) }) {
             return late.lastSuccess.map { "No backup to \(late.name) since \(Format.shortDate(Int64($0.timeIntervalSince1970 * 1000)))" } ?? "\(late.name) has no backup yet"
         }
-        return destinations.first { $0.problem != nil }.map { "The last backup to \($0.name) failed" }
-    }
-
-    static var iCloudDrive: URL? {
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        if let bad = destinations.first(where: { $0.damage != nil }) { return "The backup on \(bad.name) is damaged" }
+        return destinations.first { $0.problem != nil }.map { "The last backup to \($0.name) had a problem" }
     }
 
     // MARK: Destinations
 
-    func add(_ url: URL, archive: URL) {
-        problem = nil
-        let path = url.resolvingSymlinksInPath().path
-        guard !(path + "/").hasPrefix(archive.resolvingSymlinksInPath().path + "/") else { problem = "That folder is inside the archive. Choose another place."; return }
-        guard !destinations.contains(where: { $0.url.resolvingSymlinksInPath().path == path }) else { problem = "That place is already in the list."; return }
-        let isCloud = path.contains("/Library/Mobile Documents") || path.contains("/Library/CloudStorage")
-        let values = try? url.resourceValues(forKeys: [.volumeNameKey, .volumeIsRootFileSystemKey])
-        let name = url.path == Self.iCloudDrive?.path ? "iCloud Drive" : values?.volumeIsRootFileSystem == true || isCloud ? url.lastPathComponent : values?.volumeName ?? url.lastPathComponent
-        destinations.append(BackupDestination(name: name, path: url.path, bookmark: try? url.bookmarkData(), style: isCloud ? .packs : .files, schedule: isCloud ? .weekly : .daily))
+    /// Takes over the shared places, and keeps what is known about backups already made there.
+    func follow(_ places: [BackupPlace]) {
+        let old = destinations
+        let new = places.map { p in
+            func path(_ u: URL) -> String { u.resolvingSymlinksInPath().path }
+            var d = old.first { $0.id == p.id } ?? old.first { path($0.url) == path(p.url) } ?? BackupDestination(id: p.id, name: p.name, path: p.path, bookmark: p.bookmark, style: p.isCloud ? .packs : .files, schedule: .daily)
+            (d.id, d.name, d.path, d.bookmark, d.schedule) = (p.id, p.name, p.path, p.bookmark, .init(rawValue: p.schedule.rawValue) ?? .daily)
+            return d
+        }
+        if new != old { destinations = new }
     }
 
-    /// Forgets the place. The backups in it stay.
-    func remove(_ id: UUID) {
-        guard running?.id != id else { return }
-        destinations.removeAll { $0.id == id }
-        contents[id] = nil
+    /// What the separate app was set to.
+    var places: [BackupPlace] {
+        destinations.map { BackupPlace(id: $0.id, name: $0.name, path: $0.path, bookmark: $0.bookmark, schedule: .init(rawValue: $0.schedule.rawValue) ?? .daily) }
     }
 
-    func set(_ schedule: BackupDestination.Schedule, for id: UUID) { change(id) { $0.schedule = schedule; $0.hasWarned = false } }
+    func status(_ id: UUID) -> BackupStatus? {
+        guard let d = destinations.first(where: { $0.id == id }) else { return nil }
+        let mine = running?.id == id ? running : nil
+        return BackupStatus(lastSuccess: d.lastSuccess, verifiedAt: d.verifiedAt, problem: d.problem ?? d.damage.map { "Damaged: \($0) " + (d.isBeyondRepair == true ? "It could not be repaired from this Mac's archive." : "The next backup repairs it.") }, isLate: d.isLate(Date()), progress: mine?.done, isVerifying: mine?.work == .verify,
+                            size: contents[id]?.size ?? 0, waitingForUpload: contents[id]?.waitingForUpload ?? 0)
+    }
 
     private func change(_ id: UUID, _ body: (inout BackupDestination) -> Void) {
         guard let i = destinations.firstIndex(where: { $0.id == id }) else { return }
@@ -142,8 +151,9 @@ final class BackupModel {
     func runIfDue(folder: URL) {
         let now = Date()
         warnIfLate(now)
-        guard running == nil, !Power.isOnBattery, let next = destinations.first(where: { $0.isDue(now) && $0.isReachable }) else { return }
-        Task { await backUpAndVerify(next.id, folder: folder) }
+        guard running == nil, !Power.isOnBattery else { return }
+        if let next = destinations.first(where: { $0.isDue(now) && $0.isReachable }) { Task { await backUpAndVerify(next.id, folder: folder) } }
+        else if let next = destinations.first(where: { isVerifyDue($0, now) && $0.isReachable }) { Task { await verify(next.id) } }
     }
 
     /// Voicemails are small, so every backup is read back right away.
@@ -166,17 +176,23 @@ final class BackupModel {
         problem = nil
         running = Running(id: id, work: .backup, done: 0)
         stop.clear()
-        let options = options, url = d.url, style = d.style, stop = stop, started = Date()
+        let options = options, url = d.url, style = d.style, stop = stop, started = Date(), repairs = d.damage != nil && d.isBeyondRepair != true, mine = archiveID
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Backing up the archive")
-        defer { ProcessInfo.processInfo.endActivity(activity); running = nil }
+        await BackupTurn.shared.take()
+        defer { BackupTurn.shared.pass(); ProcessInfo.processInfo.endActivity(activity); running = nil }
         do {
             _ = try await Task.detached(priority: .utility) { [weak self] in
                 let runner = BackupRunner(archive: try Archive.open(at: folder, keyStore: options.keyStore), into: url, style: style)
                 runner.isCancelled = { stop.isSet }
+                runner.repairs = repairs
+                runner.mac = MacID.current
                 runner.progress = { done, total in Task { @MainActor in self?.report(Double(done) / Double(max(total, 1))) } }
                 return try runner.run()
             }.value
             change(id) { ($0.lastTry, $0.lastSuccess, $0.problem, $0.hasWarned) = (started, started, nil, false) }
+            do { try await KeyRing.shared.writeCopy(into: url, with: mine) } catch {
+                change(id) { $0.problem = "The backup is complete, but the key file could not be written next to it. Until it is, only this archive's own key opens the backup." }
+            }
             verified[id] = nil
             center.removeDeliveredNotifications(withIdentifiers: [Self.warning])
         } catch is Cancelled {} catch { change(id) { ($0.lastTry, $0.problem) = (started, "\(error)") } }
@@ -188,11 +204,12 @@ final class BackupModel {
         problem = nil
         running = Running(id: id, work: .verify, done: 0)
         stop.clear()
-        defer { running = nil }
-        let options = options, url = d.url, stop = stop, started = Date()
+        await BackupTurn.shared.take()
+        defer { BackupTurn.shared.pass(); running = nil }
+        let options = options, url = d.url, stop = stop, started = Date(), mine = archiveID
         do {
             verified[id] = try await Task.detached(priority: .utility) { [weak self] in
-                let set = try BackupSet(at: url)
+                guard let set = BackupSet.all(in: url).first(where: { mine == nil || $0.archiveID == mine }) else { throw ArchiveError.notABackup(url.path) }
                 guard let key = try options.keyStore(set.archiveID).load() else { throw ArchiveError.keyMissing }
                 let r = try Restorer(set, key: key)
                 r.isCancelled = { stop.isSet }
@@ -201,7 +218,37 @@ final class BackupModel {
             }.value
             let isWhole = verified[id]?.isEmpty == true
             change(id) { ($0.verifiedAt, $0.verifiedThrough) = isWhole ? (started, d.lastSuccess) : (nil, nil) }
-        } catch is Cancelled {} catch { verified[id] = ["\(error)"]; change(id) { ($0.verifiedAt, $0.verifiedThrough) = (nil, nil) } }
+            change(id) { if $0.problem?.hasPrefix("The check did not finish") == true { $0.problem = nil } }
+            noteVerified(id, started)
+        } catch is Cancelled {} catch {
+            // The check itself did not work. That says nothing about the backup.
+            change(id) { ($0.lastVerifyTry, $0.problem) = (started, "The check did not finish: \(error)") }
+        }
+    }
+
+    /// Repaired since damage was found, but not yet proven whole.
+    func needsReread(_ id: UUID) -> Bool {
+        guard let d = destinations.first(where: { $0.id == id }), d.damage != nil, d.isBeyondRepair != true, let last = d.lastSuccess else { return false }
+        return last > (d.lastVerifyTry ?? .distantPast)
+    }
+
+    private func noteVerified(_ id: UUID, _ started: Date) {
+        // Unplugged halfway is not damaged. It is read again when it is back.
+        guard destinations.first(where: { $0.id == id })?.isReachable == true else { return verified[id] = nil }
+        let found = verified[id].flatMap { $0.isEmpty ? nil : $0.joined(separator: " ") }
+        change(id) { d in
+            let wasRepaired = d.damage != nil && (d.lastSuccess ?? .distantPast) > (d.lastVerifyTry ?? .distantPast)
+            if found == nil { d.isBeyondRepair = nil } else if wasRepaired { d.isBeyondRepair = true } else if found != d.damage { d.isBeyondRepair = nil }
+            (d.lastVerifyTry, d.damage) = (started, found)
+        }
+    }
+
+    /// New files are read back as they are copied. Once a week the old ones are read again too, because drives age.
+    /// Not from a cloud drive: that would download everything.
+    private func isVerifyDue(_ d: BackupDestination, _ now: Date) -> Bool {
+        if needsReread(d.id) { return true }
+        guard d.lastSuccess != nil, d.style == .files else { return false }
+        return now.timeIntervalSince(max(d.verifiedAt ?? .distantPast, d.lastVerifyTry ?? .distantPast)) > 7 * 86_400
     }
 
     private func report(_ done: Double) { running?.done = done }
@@ -218,11 +265,11 @@ final class BackupModel {
 
     private func read(_ id: UUID) async {
         guard let d = destinations.first(where: { $0.id == id }) else { return }
-        let url = d.url, isCloud = d.style == .packs
+        let url = d.url, isCloud = d.style == .packs, mine = archiveID
         contents[id] = await Task.detached(priority: .utility) {
             var c = Contents()
             c.isReachable = FileManager.default.fileExists(atPath: url.path)
-            guard let set = try? BackupSet(at: url) else { return c }
+            guard let set = BackupSet.all(in: url).first(where: { mine == nil || $0.archiveID == mine }) else { return c }
             (c.snapshots, c.size, c.folder) = (set.snapshots(), set.size(), set.folder)
             if isCloud { c.waitingForUpload = Self.waitingForUpload(in: set.folder) }
             return c

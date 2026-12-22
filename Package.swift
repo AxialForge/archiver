@@ -31,7 +31,11 @@ let package = Package(
         .target(name: "ArchiverBase", dependencies: ["CSQLCipher"]),
         // What all screens share: the lock, the theme, reminders, settings.
         .target(name: "ArchiverKit", dependencies: ["ArchiverBase"]),
-        .executableTarget(name: "ArchiverApp", dependencies: ["ArchiverKit"] + archives.map { .init(stringLiteral: $0 + "UI") }),
+        .executableTarget(name: "ArchiverApp", dependencies: ["ArchiverKit"] + archives.map { .init(stringLiteral: $0 + "UI") } + ["InsightsUI"]),
+        // Not an archive: it connects what the archives hand it, and stores nothing of theirs.
+        .target(name: "InsightsCore", dependencies: ["ArchiverBase"]),
+        .target(name: "InsightsUI", dependencies: ["InsightsCore", "ArchiverKit"]),
+        .testTarget(name: "InsightsCoreTests", dependencies: ["InsightsCore"]),
 
         // Made-up data for tests and for trying the app. No real data belongs in this repo.
         .target(name: "MessagesTestSupport", dependencies: ["MessagesCore"]),

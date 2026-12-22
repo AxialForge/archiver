@@ -1,3 +1,4 @@
+import ArchiverBase
 import CoreGraphics
 import ContactsCore
 import Foundation
@@ -18,6 +19,7 @@ actor ArchiveReader {
     init(_ archive: Archive) { self.archive = archive }
     nonisolated var archiveID: String { archive.id }
 
+    func insightFeed() throws -> InsightFeed { try archive.insightFeed() }
     func library() throws -> Library {
         Library(people: try archive.people(), recent: try archive.recent(), runs: try archive.runs(limit: 8), lastChange: try archive.lastChanges())
     }

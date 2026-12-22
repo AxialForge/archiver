@@ -55,7 +55,8 @@ final class RestoreModel: Identifiable {
         let key: MasterKey
         do {
             if needsKey {
-                key = try MasterKey(recoveryKey: typedKey)
+                // The drive, the backup's own folder, or wherever the backup was moved with its key file.
+                key = try MasterKey(recoveryKey: KeyRing.shared.archiveKey(for: set.archiveID, typed: typedKey, near: [set.folder.deletingLastPathComponent(), set.folder]))
                 usedKey = key
             } else if let saved = try options.keyStore(set.archiveID).load() { key = saved } else { throw ArchiveError.keyMissing }
         } catch { problem = BackupModel.words(error); return }
@@ -64,7 +65,7 @@ final class RestoreModel: Identifiable {
         stop.clear()
         // Next to the current archive, or in its usual place if there is none yet.
         let parent = archive.deletingLastPathComponent(), usual = parent.appendingPathComponent("Contacts Archive")
-        let base = "Restored Archive " + snapshot.createdAt.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        let base = "Restored Contacts Archive " + snapshot.createdAt.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         let folder = !FileManager.default.fileExists(atPath: usual.path) && !Archive.exists(at: archive) ? usual : (1...999).lazy.map { n in parent.appendingPathComponent(n == 1 ? base : "\(base) \(n)") }.first { !FileManager.default.fileExists(atPath: $0.path) }!
         let stop = stop
         let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Restoring the archive")
@@ -145,8 +146,8 @@ private struct RestoreChoices: View {
             }
             Text("Restoring makes a new copy of the archive. Contacts itself and your current archive are not changed.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if restore.needsKey {
-                TextField("Recovery key", text: $restore.typedKey, axis: .vertical).lineLimit(2, reservesSpace: true).font(.system(.body, design: .monospaced)).textFieldStyle(.roundedBorder)
-                Text("This Mac does not have the key for this backup. Type the recovery key you saved.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                KeyField(text: $restore.typedKey)
+                Text("This Mac does not have the key for this backup. Type your recovery key: the one for everything, or this archive's own.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let problem = restore.problem { Text(problem).foregroundStyle(Palette.warningText) }
             HStack {

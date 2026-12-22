@@ -50,12 +50,14 @@ import Testing
     }
 
     @Test func aDemoStaysInItsFolder() {
-        let options = StartOptions(arguments: ["app", "--demo", "/tmp/somewhere"])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let options = StartOptions(arguments: ["app", "--demo", root.path])
         for kind in ArchiveKind.allCases {
             let place = ArchivePlace(kind, options: options)
-            #expect(place.folder.path == "/tmp/somewhere/\(kind.rawValue)/archive")
+            #expect(place.folder.path == "\(root.path)/\(kind.rawValue)/archive")
             place.remember(URL(fileURLWithPath: "/elsewhere"))
-            #expect(place.folder.path == "/tmp/somewhere/\(kind.rawValue)/archive")
+            #expect(place.folder.path == "\(root.path)/\(kind.rawValue)/archive")
         }
     }
 

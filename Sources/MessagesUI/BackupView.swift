@@ -1,26 +1,15 @@
+import ArchiverKit
 import MessagesCore
 import SwiftUI
 
 struct BackupView: View {
     @Environment(AppModel.self) private var model
-    @State private var isChoosing = false
 
     var body: some View {
         let backup = model.backup
         Form {
             if let problem = backup.problem { Text(problem).foregroundStyle(Palette.warningText) }
-            if backup.destinations.isEmpty {
-                Section {
-                    ContentUnavailableView {
-                        Label("No backup yet", systemImage: "externaldrive.badge.plus")
-                    } description: {
-                        Text("Choose an external drive, a network share or iCloud Drive. Everything in a backup is encrypted, and your recovery key opens it.")
-                    } actions: {
-                        AddMenu(isChoosing: $isChoosing).menuStyle(.button).fixedSize()
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
+            Section { PlacesNote(isEmpty: backup.destinations.isEmpty) }
             ForEach(backup.destinations) { DestinationSection(destination: $0) }
             if !backup.destinations.isEmpty { RestorePoints() }
         }
@@ -28,17 +17,8 @@ struct BackupView: View {
         .navigationTitle("Backup").navigationSubtitle(subtitle)
         .toolbar {
             Button("Restore…", systemImage: "clock.arrow.circlepath") { model.startRestore() }.help("Restore from a backup")
-            AddMenu(isChoosing: $isChoosing)
-        }
-        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) {
-            if case .success(let url) = $0 { add(url) }
         }
         .task { await backup.readAll() }
-    }
-
-    private func add(_ url: URL) {
-        model.backup.add(url, archive: model.folder)
-        Task { await model.backup.readAll() }
     }
 
     private var subtitle: String {
@@ -46,39 +26,14 @@ struct BackupView: View {
     }
 }
 
-private struct AddMenu: View {
-    @Binding var isChoosing: Bool
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        Menu("Add Destination", systemImage: "plus") {
-            Button("Drive, Network Share or Folder…") { isChoosing = true }
-            if let cloud = BackupModel.iCloudDrive, (LaunchOptions.current.place.demo == nil) {
-                Button("iCloud Drive") {
-                    model.backup.add(cloud, archive: model.folder)
-                    Task { await model.backup.readAll() }
-                }
-            }
-        }
-        .help("Add a place for backups")
-    }
-}
-
 private struct DestinationSection: View {
     let destination: BackupDestination
     @Environment(AppModel.self) private var model
-    @State private var isRemoving = false
 
     var body: some View {
         let backup = model.backup, contents = backup.contents[destination.id], running = backup.running?.id == destination.id ? backup.running : nil
         Section {
             LabeledContent("Location") { Text(destination.url.path).textSelection(.enabled).lineLimit(2) }
-            Picker(selection: Binding(get: { destination.schedule }, set: { backup.set($0, for: destination.id) })) {
-                ForEach(BackupDestination.Schedule.allCases) { Text($0.name).tag($0) }
-            } label: {
-                Text("Schedule")
-                Text("Runs by itself when this Mac is on power and the place can be reached.")
-            }
             LabeledContent("Last backup") { Text(destination.lastSuccess.map { Format.moment(Int64($0.timeIntervalSince1970 * 1000)) } ?? "Not yet") }
             if destination.lastSuccess != nil { LabeledContent("Last verified") { Text(destination.verifiedAt.map { Format.moment(Int64($0.timeIntervalSince1970 * 1000)) } ?? "Not yet") } }
             if let contents, contents.size > 0 { LabeledContent("Size") { Text(contents.size.formatted(.byteCount(style: .file))) } }
@@ -102,7 +57,6 @@ private struct DestinationSection: View {
                     Button("Verify") { Task { await backup.verify(destination.id) } }.disabled(contents?.snapshots.isEmpty ?? true).help("Reads the whole backup to prove it can be restored")
                     Spacer()
                     Button("Show in Finder") { if let f = contents?.folder { NSWorkspace.shared.activateFileViewerSelecting([f]) } }.disabled(contents?.folder == nil)
-                    Button("Remove…", role: .destructive) { isRemoving = true }
                 }
                 .disabled(backup.isRunning)
             }
@@ -112,9 +66,6 @@ private struct DestinationSection: View {
                 state(contents)
             }
         }
-        .confirmationDialog("Stop backing up to \(destination.name)?", isPresented: $isRemoving) {
-            Button("Stop Backing Up", role: .destructive) { backup.remove(destination.id) }
-        } message: { Text("The backups already there are not deleted.") }
     }
 
     @ViewBuilder private func state(_ c: BackupModel.Contents?) -> some View {

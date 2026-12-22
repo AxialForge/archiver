@@ -75,23 +75,7 @@ private struct SetupStep<Action: View>: View {
 struct RecoveryKeyView: View {
     let key: String
     @Environment(AppModel.self) private var model
-    @State private var isSaved = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Save your recovery key").font(.system(size: 26, weight: .bold)).accessibilityAddTraits(.isHeader)
-            Text("If this Mac is lost or its Keychain is erased, this key is the only way to open your archive. Write it down or put it in a password manager, not only on this Mac.")
-                .foregroundStyle(.secondary)
-            Text(key).font(.system(size: 17, design: .monospaced)).textSelection(.enabled).padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading).background(.quaternary, in: .rect(cornerRadius: 10))
-            Toggle("I have saved this key somewhere other than this Mac", isOn: $isSaved)
-            HStack {
-                Spacer()
-                Button("Continue") { Task { await model.recoveryKeySaved() } }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!isSaved)
-            }
-        }
-        .font(.system(size: 14)).frame(maxWidth: 620).padding(36)
-    }
+    var body: some View { SaveKeyView(key: key) { await model.recoveryKeySaved() } }
 }
 
 struct EnterKeyView: View {
@@ -103,7 +87,7 @@ struct EnterKeyView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Enter your recovery key").font(.system(size: 26, weight: .bold)).accessibilityAddTraits(.isHeader)
             Text("The key for \(model.folder.path) is not in this Mac's Keychain.").foregroundStyle(.secondary)
-            TextField("Recovery key", text: $text, axis: .vertical).lineLimit(2, reservesSpace: true).font(.system(size: 15, design: .monospaced)).textFieldStyle(.roundedBorder)
+            KeyField(text: $text)
             if let problem { Text(problem).foregroundStyle(Palette.warningText) }
             HStack {
                 Spacer()

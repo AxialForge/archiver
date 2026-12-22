@@ -1,3 +1,4 @@
+import ArchiverBase
 import MessagesCore
 import Foundation
 
@@ -84,6 +85,14 @@ actor ArchiveReader {
     init(_ archive: Archive) { self.archive = archive }
     nonisolated var archiveID: String { archive.id }
 
+    func insightFeed(names: NameBook) throws -> InsightFeed {
+        var f = try archive.insightFeed()
+        for a in f.addresses { if let name = names.name(for: a), let card = names.card(for: a) { f.names[a] = .init(name: name, card: card, isCompany: names.isCompany(a), owners: names.owners(of: a)) } }
+        // The same sorting as the lists, so that Insights and Messages agree on what spam is.
+        let library = try library(sort: .recent, names: names)
+        f.spam = Set(library.conversations.filter { $0.category == .spam }.flatMap(\.addresses) + library.calls.filter { $0.category == .spam }.map(\.address))
+        return f
+    }
     func library(sort: Archive.Sort, names: NameBook) throws -> Library {
         let list = try archive.conversations(sort: sort, nameFor: names.name(for:)), marks = try archive.marks()
         var out = Library()

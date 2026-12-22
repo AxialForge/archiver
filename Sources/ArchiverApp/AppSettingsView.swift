@@ -12,8 +12,9 @@ struct AppSettingsView: View {
         Form {
             Section("Appearance") { Picker("Theme", selection: $choices.theme) { ForEach(Theme.allCases) { Text($0.name).tag($0) } } }
             LockSection()
+            KeySection()
             Section { StartAtLoginRow() } header: { Text("Archiving") } footer: {
-                note("How often each archive checks, where it is backed up and its recovery key are in that archive's own settings.")
+                note("How often each archive checks is in that archive's own settings.")
             }
             UpdateSection()
         }
@@ -48,7 +49,36 @@ private struct LockSection: View {
                     Text("It also locks when the Mac sleeps or its screen locks.")
                 }
             }
-        } header: { Text("Lock") } footer: { note("One lock for all archives. Checks keep running while it is locked.") }
+        } header: { Text("Lock") } footer: { note("One lock for all archives. Checks keep running while it is locked. While this is on, exports ask too, because they are not encrypted.") }
+    }
+}
+
+private struct KeySection: View {
+    @Environment(ShellModel.self) private var model
+
+    var body: some View {
+        let keys = model.keys
+        Section {
+            switch keys.state {
+            case .empty: Text("You get one with your first archive.").foregroundStyle(.secondary)
+            case .needsKey:
+                LabeledContent { Button("Enter Key…") { model.keySheet = .unlock } } label: { Text("Not on this Mac"); Text("The Keychain no longer has it.") }
+            case .failed(let text): Text(text).foregroundStyle(.orange)
+            case .open:
+                LabeledContent {
+                    Button("Show…") { model.keySheet = .show }
+                } label: {
+                    Text("Your recovery key")
+                    Text(keys.savedAt.map { "You saved it on \($0.formatted(date: .abbreviated, time: .omitted))." } ?? "You have not saved it yet.")
+                }
+                if keys.savedAt != nil {
+                    LabeledContent { Button("Test…") { model.keySheet = .test } } label: {
+                        Text("Do you still have it?")
+                        Text(keys.testedAt.map { "Last tested on \($0.formatted(date: .abbreviated, time: .omitted))." } ?? "Type it in once to be sure.")
+                    }
+                }
+            }
+        } header: { Text("Recovery key") } footer: { note("One key for all archives and their backups. Anyone who has it and one of your backups can read everything, so keep the two apart.") }
     }
 }
 

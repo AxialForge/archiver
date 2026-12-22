@@ -9,7 +9,8 @@ public final class Restorer {
     /// Throws `wrongKey` right away if the key does not belong to this backup.
     public init(_ set: BackupSet, key: MasterKey) throws {
         (self.set, self.key) = (set, key)
-        if let newest = set.snapshots().first { _ = try open(set.database(of: newest)) }
+        // A damaged restore point looks just like a wrong key, so the first whole one decides.
+        if let whole = set.newestWhole() { _ = try open(set.database(of: whole)) }
     }
 
     private func open(_ url: URL) throws -> Database {
@@ -31,8 +32,7 @@ public final class Restorer {
     /// `folder` must not exist yet. Every restored file is decrypted once to prove it is whole.
     public func restore(_ s: BackupSet.Snapshot, to folder: URL) throws -> Result {
         guard !FileManager.default.fileExists(atPath: folder.path) else { throw ArchiveError.archiveExists(folder.path) }
-        let work = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent + " (unfinished)")
-        guard !FileManager.default.fileExists(atPath: work.path) else { throw ArchiveError.archiveExists(work.path) }
+        let work = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent + " (unfinished \(UUID().uuidString.prefix(8)))")
         do { try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]) } catch { throw ArchiveError.cannotWrite(work.path) }
         do {
             let target = work.appendingPathComponent("archive.db")
@@ -56,31 +56,44 @@ public final class Restorer {
 
     private func restoreMedia(to archive: Archive) throws -> Int {
         let wanted = try archive.db.rows("SELECT DISTINCT sha256 FROM (\(Archive.mediaFiles)) ORDER BY sha256") { $0.text(0) ?? "" }
-        var places: [String: (URL, BackupSet.Pack.Entry)] = [:]
-        if set.style == .packs { for (url, pack) in set.packs() { for e in pack.entries { places[e.name] = (url, e) } } }
+        var places: [String: [(URL, BackupSet.Pack.Entry)]] = [:]
+        if set.style == .packs { for (url, pack) in set.packs() { for e in pack.entries { places[e.name, default: []].append((url, e)) } } }
         var lost = 0
         for (n, sha) in wanted.enumerated() {
             if isCancelled() { throw Cancelled() }
             let target = archive.media.url(for: sha)
             do {
-                if set.style == .files { _ = try Files.copy(set.file(named: target.lastPathComponent), to: target, isCancelled: isCancelled) } else {
-                    guard let (pack, e) = places[target.lastPathComponent] else { throw ArchiveError.damagedMedia(target.lastPathComponent) }
-                    let writer = try Files.Writer(target)
-                    do {
-                        try Files.read(pack, from: e.offset, length: e.size) { try writer.write($0) }
-                        _ = try writer.finish()
-                    } catch { writer.abandon(); throw error }
-                }
-                try archive.media.read(sha) { _ in }
+                if set.style == .files {
+                    _ = try Files.copy(set.file(named: target.lastPathComponent), to: target, isCancelled: isCancelled)
+                    try archive.media.read(sha) { _ in }
+                } else { try unpack(places[target.lastPathComponent] ?? [], to: target) { try archive.media.read(sha) { _ in } } }
             } catch let e as ArchiveError {
                 // One bad file must not cost the rest. A full disk must stop it.
                 if case .cannotWrite = e { throw e }
+                // So must a drive that is no longer there. Everything after this would count as lost.
+                guard set.isReachable else { throw ArchiveError.unreachable(set.folder.path) }
                 try? FileManager.default.removeItem(at: target)
                 lost += 1
             }
             progress(n + 1, wanted.count)
         }
         return lost
+    }
+
+    /// A file can be in a damaged pack and in the one that repaired it. The first that reads back is used.
+    private func unpack(_ places: [(URL, BackupSet.Pack.Entry)], to target: URL, check: () throws -> Void) throws {
+        var problem: Error = ArchiveError.damagedMedia(target.lastPathComponent)
+        for (pack, e) in places {
+            do {
+                let writer = try Files.Writer(target)
+                do {
+                    try Files.read(pack, from: e.offset, length: e.size) { if isCancelled() { throw Cancelled() }; try writer.write($0) }
+                    _ = try writer.finish()
+                } catch { writer.abandon(); throw error }
+                return try check()
+            } catch let e as Cancelled { throw e } catch ArchiveError.cannotWrite(let p) { throw ArchiveError.cannotWrite(p) } catch { problem = error }
+        }
+        throw problem
     }
 
     /// Reads the whole backup and names what is wrong. Slow on purpose.
@@ -92,25 +105,25 @@ public final class Restorer {
         let store = try MediaStore(checking: set.mediaFolder, key: key)
         for s in all {
             if isCancelled() { throw Cancelled() }
-            guard try Files.hash(set.database(of: s), isCancelled: isCancelled) == s.sha256 else { problems.append("Restore point \(s.name) is damaged."); continue }
+            guard try !set.isBad({ try Files.hash(set.database(of: s), isCancelled: isCancelled) == s.sha256 }) else { problems.append("Restore point \(s.name) is damaged."); continue }
             try open(set.database(of: s)).each("SELECT DISTINCT sha256 FROM (\(Archive.mediaFiles))") { wanted.insert($0.text(0) ?? "") }
         }
         if set.style == .packs {
             var good = Set<String>()
             for (n, (url, pack)) in set.packs().enumerated() {
-                if try Files.hash(url, isCancelled: isCancelled) == pack.sha256 { good.formUnion(pack.entries.map(\.name)) } else { problems.append("\(url.lastPathComponent) is damaged.") }
+                if try !set.isBad({ try Files.hash(url, isCancelled: isCancelled) == pack.sha256 }) { good.formUnion(pack.entries.map(\.name)) } else { problems.append("\(url.lastPathComponent) is damaged.") }
                 progress(n + 1, set.packs().count)
             }
             let lost = wanted.count { !good.contains(store.url(for: $0).lastPathComponent) }
-            if lost > 0 { problems.append("\(lost) media files are missing or damaged.") }
+            if lost > 0 { problems.append(lost == 1 ? "1 file is missing or damaged." : "\(lost) files are missing or damaged.") }
         } else {
             var lost = 0
             for (n, sha) in wanted.sorted().enumerated() {
                 if isCancelled() { throw Cancelled() }
-                do { try store.read(sha) { _ in } } catch { lost += 1 }
+                if try set.isBad({ try store.read(sha) { _ in }; return true }) { lost += 1 }
                 progress(n + 1, wanted.count)
             }
-            if lost > 0 { problems.append("\(lost) media files are missing or damaged.") }
+            if lost > 0 { problems.append(lost == 1 ? "1 file is missing or damaged." : "\(lost) files are missing or damaged.") }
         }
         return problems
     }

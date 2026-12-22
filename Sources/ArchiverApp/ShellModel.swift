@@ -1,5 +1,7 @@
 import ArchiverKit
+import ArchiverBase
 import ContactsUI
+import InsightsUI
 import MessagesUI
 import NotesUI
 import Observation
@@ -9,15 +11,54 @@ import VoicemailUI
 /// The four archives, and which one the window shows.
 @MainActor @Observable
 final class ShellModel {
-    enum Screen: Hashable { case home, archive(ArchiveKind), settings }
+    enum Screen: Hashable { case home, archive(ArchiveKind), insights, backups, settings }
 
     @ObservationIgnored let sections: [any ArchiveSection] = [MessagesArchive.makeSection(), VoicemailArchive.makeSection(), ContactsArchive.makeSection(), NotesArchive.makeSection()]
     let lock = ArchiveLock.shared
     let updates = UpdateModel()
+    let keys = KeyRing.shared
+    let places = BackupPlaces.shared
+    let insights = InsightsModel()
+    private(set) var latest: [LatestItem] = []
+    /// What the key sheet is for, while it is open.
+    var keySheet: KeySheet.Purpose?
+    var isRestoring = false {
+        didSet {
+            guard isRestoring != oldValue else { return }
+            // One that is running goes on, and is shown again. The typed key is never kept for later.
+            if !isRestoring { restore?.key = "" } else if restore?.isRunning != true { restore = RestoreAllModel(shell: self) }
+        }
+    }
+    private(set) var restore: RestoreAllModel?
     private(set) var screen = Screen.home
     private(set) var hasStarted = false
     @ObservationIgnored private var isWindowOpen = false
     @ObservationIgnored private var starting: Task<Void, Never>?
+
+    init() {
+        places.changed = { [weak self] in self?.sections.forEach { $0.followPlaces() } }
+        insights.feeds = { [weak self] in
+            var out: [InsightFeed] = [], missing: [ArchiveKind] = []
+            // Notes take no part in the counts.
+            for s in self?.sections ?? [] where s.kind != .notes {
+                if case .setup = s.state { continue }
+                if let f = await s.insightFeed() { out.append(f) } else { missing.append(s.kind) }
+            }
+            return (out, missing)
+        }
+        insights.notes = { [weak self] name in
+            guard let self, let notes = self.ready.first(where: { $0.kind == .notes }) else { return [] }
+            return await notes.notes(mentioning: name)
+        }
+        insights.open = { [weak self] archive, kind, ref in Task { await self?.open(archive, kind, ref) } }
+        AppRoutes.openBackups = { [weak self] in self?.show(.backups) }
+        lock.whenLocked { [weak self] in
+            self?.latest = []
+            self?.insights.forget()
+            self?.keySheet = nil
+            self?.isRestoring = false
+        }
+    }
 
     func section(_ kind: ArchiveKind) -> any ArchiveSection { sections.first { $0.kind == kind }! }
     var current: (any ArchiveSection)? { if case .archive(let kind) = screen { section(kind) } else { nil } }
@@ -50,25 +91,51 @@ final class ShellModel {
     func windowOpened() async {
         isWindowOpen = true
         await start()
-        if lock.isLocked { await unlock() } else { await current?.appeared() }
+        if lock.isLocked { await unlock() } else { await appeared() }
     }
 
     func windowClosed() {
         isWindowOpen = false
         sections.forEach { $0.disappeared(); $0.removeOpenedFiles() }
+        insights.forget()
         lock.cancel()
         lock.handle(.windowClosed)
     }
 
     func unlock(passwordOnly: Bool = false) async {
-        if await lock.unlock(passwordOnly: passwordOnly) { await current?.appeared() }
+        if await lock.unlock(passwordOnly: passwordOnly) { await appeared() }
     }
 
     func show(_ new: Screen) {
         guard new != screen else { return }
         current?.disappeared()
         screen = new
-        if isWindowOpen, let current { Task { await current.appeared() } }
+        if isWindowOpen { Task { await appeared() } }
+    }
+
+    /// Shows one thing on its archive's own screens.
+    private func open(_ archive: ArchiveKind, _ kind: InsightFeed.Kind?, _ ref: Int64) async {
+        guard section(archive).state == .ready, !lock.isLocked else { return }
+        current?.disappeared()
+        screen = .archive(archive)
+        await appeared()
+        section(archive).reveal(kind, ref)
+    }
+
+    private func appeared() async {
+        if restore?.isRunning == true { isRestoring = true }
+        if screen == .insights { return await insights.load() }
+        if let current { return await current.appeared() }
+        for s in ready { await s.readBackups() }
+        if screen == .home { await loadLatest() }
+    }
+
+    func loadLatest() async {
+        guard !lock.isLocked, isWindowOpen else { return }
+        var items: [LatestItem] = []
+        for s in ready { items += await s.latest() }
+        // It may have locked while reading.
+        if !lock.isLocked { latest = Array(items.sorted { $0.date > $1.date }.prefix(6)) }
     }
 
     // MARK: Checking
@@ -88,8 +155,70 @@ final class ShellModel {
         if !on { Task { await checkIfDue(trigger: "resume") } }
     }
 
+    // MARK: Protection, in the three questions of the home screen
+
+    enum Protection: Equatable { case none, good, warning }
+
+    /// The start of the oldest last good check: everything on this Mac by then is archived.
+    var archivedThrough: Date? { ready.contains { $0.archivedThrough == nil } ? nil : ready.compactMap(\.archivedThrough).min() }
+    var checkProtection: Protection { ready.isEmpty ? .none : ready.contains { $0.checkTrouble != nil || $0.archivedThrough == nil && !$0.isChecking } ? .warning : .good }
+
+    /// What is wrong with an archive's backups, in two or three words. Nil if one of them is recent, whole and not on this Mac.
+    func backupTrouble(_ s: any ArchiveSection, now: Date = Date()) -> String? {
+        var best = "Not backed up"
+        for p in places.places {
+            guard let b = s.backupStatus(p.id), let last = b.lastSuccess, b.problem == nil else { continue }
+            // Without a schedule nothing is ever late, but a backup from long ago is not a good one.
+            if b.isLate || now.timeIntervalSince(last) > 35 * 86_400 { best = "Backup is old" }
+            else if p.isOnThisMac { best = "Only on this Mac" }
+            else if b.waitingForUpload > 0 { best = "Still uploading" }
+            else { return nil }
+        }
+        return best
+    }
+
+    func backupProtection(_ s: any ArchiveSection) -> Protection {
+        guard s.state == .ready else { return .none }
+        return backupTrouble(s) == nil ? .good : .warning
+    }
+    var backedUp: Int { ready.count { backupProtection($0) == .good } }
+    var backupProtection: Protection { ready.isEmpty ? .none : backedUp == ready.count ? .good : .warning }
+    var isOnlyOnThisMac: Bool { !places.places.isEmpty && places.places.allSatisfy(\.isOnThisMac) }
+    var newestBackup: (date: Date, place: String)? {
+        places.places.flatMap { p in ready.compactMap { $0.backupStatus(p.id)?.lastSuccess.map { ($0, p.name) } } }.max { $0.0 < $1.0 }
+    }
+
+    var keyProtection: Protection {
+        switch keys.state {
+        case .empty: .none
+        case .needsKey, .failed: .warning
+        case .open: keys.savedAt == nil || keys.isTestDue() ? .warning : .good
+        }
+    }
+    var isProtected: Bool { ![checkProtection, backupProtection, keyProtection].contains(.warning) }
+
+    // MARK: Backups
+
+    var archiveFolders: [URL] { ready.map(\.archiveURL) }
+    @ObservationIgnored private var stopping = false
+    func backUp(_ place: UUID) async { stopping = false; for s in ready where !stopping { await s.backUp(place) } }
+    func verify(_ place: UUID) async { stopping = false; for s in ready where !stopping { await s.verifyBackup(place) } }
+    func isWorking(_ place: UUID) -> Bool { ready.contains { $0.backupStatus(place)?.progress != nil } }
+    /// Stops what runs and what waits for its turn.
+    func cancelBackups() { stopping = true; sections.forEach { $0.cancelBackup() } }
+    var isWorking: Bool { places.places.contains { isWorking($0.id) } }
+    var missing: [any ArchiveSection] { sections.filter { if case .setup = $0.state { true } else { false } } }
+
     // MARK: Quitting
 
-    var isBusy: Bool { sections.contains { $0.isBusy } }
-    func cancelWork() { sections.filter { $0.isBusy }.forEach { $0.cancelWork() } }
+    var isBusy: Bool { restore?.isRunning == true || sections.contains { $0.isBusy } }
+    func cancelWork() {
+        // No other backup or restore begins after the one that is cancelled.
+        stopping = true
+        restore?.isStopped = true
+        sections.filter { $0.isBusy }.forEach { $0.cancelWork() }
+    }
+
+    /// A new recovery key only helps if it can hold every archive's own key, so all of them have to be open.
+    var canMakeNewKey: Bool { sections.allSatisfy { if case .setup = $0.state { true } else { $0.state == .ready } } && !ready.isEmpty }
 }

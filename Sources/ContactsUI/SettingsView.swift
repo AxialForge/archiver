@@ -36,7 +36,7 @@ struct SettingsView: View {
 private struct SecuritySection: View {
     var body: some View {
         Section { RecoveryKeyRow() } header: { Text("Security") } footer: {
-            Text("Each archive has a recovery key of its own. The lock, start at login and the theme are in Archiver's settings, on the home screen.").formFooter()
+            Text("Archiver's recovery key opens this archive too, so you only need to keep that one. The lock and the theme are in Archiver's settings, on the home screen.").formFooter()
         }
     }
 }
@@ -52,13 +52,13 @@ private struct RecoveryKeyRow: View {
         LabeledContent {
             Button("Show…") { Task { shown = await model.recoveryKey().map { Shown(key: $0) } } }.disabled(model.phase != .ready)
         } label: {
-            Text("Recovery key")
-            Text("Opens a copy of the archive if this Mac or its Keychain is lost.")
+            Text("This archive's own key")
+            Text("Opens only this archive.")
         }
         .sheet(item: $shown) { shown in
             VStack(alignment: .leading, spacing: 14) {
                 Text("Recovery key").font(.headline)
-                Text(shown.key).font(.system(size: 15, design: .monospaced)).textSelection(.enabled)
+                Text(shown.key).font(.system(size: 15, design: .monospaced)).textSelection(.enabled).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                 Text("Anyone who has it can open a copy of your archive.").foregroundStyle(.secondary)
                 HStack { Spacer(); Button("Done") { self.shown = nil }.keyboardShortcut(.defaultAction) }
             }

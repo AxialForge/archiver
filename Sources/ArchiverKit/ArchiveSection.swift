@@ -1,3 +1,4 @@
+import ArchiverBase
 import SwiftUI
 
 /// What the home screen, the menu bar and the app's lifecycle need from an archive. Each archive's UI module
@@ -12,6 +13,8 @@ public protocol ArchiveSection: AnyObject {
     var isChecking: Bool { get }
     var isPaused: Bool { get set }
     var needsAttention: Bool { get }
+    /// Why the last check failed, or nil.
+    var checkTrouble: String? { get }
     /// One line on what needs attention, or nil.
     var advice: String? { get }
     var lastCheckText: String { get }
@@ -33,6 +36,31 @@ public protocol ArchiveSection: AnyObject {
     /// A backup, restore or export is running. Quitting then would leave half of it behind.
     var isBusy: Bool { get }
     func cancelWork()
+
+    // Backups. The places are shared, the backups are each archive's own.
+    var archiveURL: URL { get }
+    func followPlaces()
+    func backupStatus(_ place: UUID) -> BackupStatus?
+    func backUp(_ place: UUID) async
+    func verifyBackup(_ place: UUID) async
+    func readBackups() async
+    /// Only the backup or its check. An export or a restore goes on.
+    func cancelBackup()
+    /// When the newest backup of this kind of archive in a folder was made. For a new Mac.
+    func newestBackup(in place: URL) async -> Date?
+    /// Restores it and goes on with it. Only while this archive is not set up.
+    func restoreNewest(from place: URL, key: String) async -> RestoreOutcome
+
+    /// The newest few things, for the home screen. Only asked while unlocked.
+    func latest() async -> [LatestItem]
+
+    // Insights. Only asked while unlocked.
+    /// Who and when, without any content.
+    func insightFeed() async -> InsightFeed?
+    /// Notes with this name in them.
+    func notes(mentioning name: String) async -> [LatestItem]
+    /// Shows one thing from it on the archive's own screens.
+    func reveal(_ kind: InsightFeed.Kind?, _ ref: Int64)
 
     var screens: AnyView { get }
     /// What the Archive menu offers while its screens are open.
@@ -80,5 +108,87 @@ public struct TakeOverNote: View {
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10)).padding(.vertical, 10)
         .task { while !Task.isCancelled { isRunning = place.isOldAppRunning; try? await Task.sleep(for: .seconds(2)) } }
+    }
+}
+
+extension ArchiveSection {
+    public func notes(mentioning name: String) async -> [LatestItem] { [] }
+}
+
+public enum RestoreOutcome: Equatable, Sendable {
+    /// `lost` files were missing from the backup or damaged. Everything else is back.
+    case restored(from: Date, lost: Int)
+    case failed(String)
+}
+
+/// A line under "Lately" on the home screen.
+public struct LatestItem: Identifiable, Equatable, Sendable {
+    public let id: String, kind: ArchiveKind, symbol: String, text: String, detail: String, date: Date
+    public init(id: String, kind: ArchiveKind, symbol: String, text: String, detail: String, date: Date) {
+        (self.id, self.kind, self.symbol, self.text, self.detail, self.date) = ("\(kind.rawValue) \(id)", kind, symbol, text, detail, date)
+    }
+}
+
+/// In an archive's Backup screen, instead of its own list of places.
+public struct PlacesNote: View {
+    let isEmpty: Bool
+    public init(isEmpty: Bool) { self.isEmpty = isEmpty }
+    public var body: some View {
+        if isEmpty {
+            ContentUnavailableView {
+                Label("No backup yet", systemImage: "externaldrive.badge.plus")
+            } description: { Text("Choose a drive, a network share or iCloud Drive once, and all your archives are backed up there, encrypted.") } actions: {
+                Button("Choose a Place…") { AppRoutes.openBackups() }.buttonStyle(.borderedProminent)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            LabeledContent {
+                Button("All Backups…") { AppRoutes.openBackups() }
+            } label: {
+                Text("Places and schedules")
+                Text("Shared by all archives.")
+            }
+        }
+    }
+}
+
+/// The new archive's first screen. Only the very first archive brings a key to write down.
+public struct SaveKeyView: View {
+    let key: String, done: () async -> Void
+    @State private var isSaved = false
+    public init(key: String, done: @escaping () async -> Void) { (self.key, self.done) = (key, done) }
+
+    public var body: some View {
+        let isForAll = key == KeyRing.shared.recoveryKey
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Save your recovery key").font(.system(size: 26, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Text(isForAll ? "This one key opens all your archives and their backups. If this Mac is lost or its Keychain is erased, it is the only way in. Write it down or put it in a password manager, not only on this Mac."
+                 : "This key opens only this archive, because Archiver's own recovery key is not available right now. Write it down or put it in a password manager, not only on this Mac.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(key).font(.system(size: 17, design: .monospaced)).textSelection(.enabled).lineLimit(nil).fixedSize(horizontal: false, vertical: true).padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading).background(.quaternary, in: .rect(cornerRadius: 10))
+            Toggle("I have saved this key somewhere other than this Mac", isOn: $isSaved)
+            HStack {
+                Spacer()
+                Button("Continue") {
+                    if isForAll { KeyRing.shared.markSaved() }
+                    Task { await done() }
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large).disabled(!isSaved)
+            }
+        }
+        .font(.system(size: 14)).frame(maxWidth: 620).padding(36)
+    }
+}
+
+/// Where a recovery key is typed. Always two lines high, so all of it can be checked.
+public struct KeyField: View {
+    @Binding var text: String
+    public init(text: Binding<String>) { _text = text }
+    public var body: some View {
+        TextField("Recovery key", text: $text, axis: .vertical).lineLimit(2, reservesSpace: true)
+            .font(.system(size: 13, design: .monospaced)).textFieldStyle(.plain).autocorrectionDisabled()
+            .padding(8).frame(maxWidth: .infinity, minHeight: 50, alignment: .topLeading)
+            .background(.background.secondary, in: .rect(cornerRadius: 6)).overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.separator) }
     }
 }

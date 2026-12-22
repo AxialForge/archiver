@@ -1,3 +1,4 @@
+import ArchiverBase
 import ArchiverKit
 import AppKit
 import Contacts
@@ -107,6 +108,8 @@ final class AppModel {
         do {
             reader = ArchiveReader(try await Task.detached { try Archive.open(at: folder, keyStore: options.keyStore) }.value)
             phase = .ready
+            enrollKey()
+            followPlaces()
             await refresh()
         } catch ArchiveError.keyMissing { phase = .needsKey } catch ArchiveError.keychain(let code) {
             isHeld = true // asking again every half minute would be a flood of password questions
@@ -121,7 +124,15 @@ final class AppModel {
             return await check()
         }
         if options.demo == nil, !AppleContacts.isAllowed { return }
-        do { phase = .recovery(try Archive.create(at: folder, keyStore: options.keyStore).key.recoveryKey); options.remember(folder: folder) } catch { phase = .failed("\(error)") }
+        do {
+            let made = try Archive.create(at: folder, keyStore: options.keyStore)
+            options.remember(folder: folder)
+            KeyRing.shared.add(.contacts, id: made.archive.id, key: made.key.recoveryKey)
+            // Only the first archive has something to write down.
+            let isKnown = KeyRing.shared.state == .open
+            if isKnown, KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
+            phase = .recovery(isKnown ? KeyRing.shared.recoveryKey ?? made.key.recoveryKey : made.key.recoveryKey)
+        } catch { phase = .failed("\(error)") }
     }
 
     func recoveryKeySaved() async {
@@ -133,15 +144,26 @@ final class AppModel {
 
     func open(with recoveryKey: String) async -> String? {
         do {
-            let key = try MasterKey(recoveryKey: recoveryKey)
+            let info = (try? Data(contentsOf: folder.appendingPathComponent("archive.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let own = KeyRing.shared.archiveKey(for: info?["id"] as? String ?? "", typed: recoveryKey, near: BackupPlaces.shared.places.map(\.url))
+            let key = try MasterKey(recoveryKey: own)
             try options.keyStore(Archive.open(at: folder, key: key).id).save(key)
         } catch { return "\(error)" }
         await open()
         return nil
     }
 
+    /// The one recovery key opens this archive too.
+    private func enrollKey() {
+        guard let id = reader?.archiveID, let key = try? options.keyStore(id).load()?.recoveryKey else { return }
+        backup.archiveID = id
+        KeyRing.shared.add(.contacts, id: id, key: key)
+    }
+
+    func followPlaces() { if phase == .ready { backup.follow(BackupPlaces.shared.places) } }
+
     private func takeOver() {
-        if canTakeOver { place.copyOldSettings(); (settings, backup) = (AppSettings(options: LaunchOptions.current), BackupModel(options: options)) }
+        if canTakeOver { place.copyOldSettings(); (settings, backup) = (AppSettings(options: LaunchOptions.current), BackupModel(options: options)); BackupPlaces.shared.adopt(backup.places) }
         options.remember(folder: folder)
         LoginItem.set(true)
     }
@@ -165,10 +187,30 @@ final class AppModel {
 
     func startExport() {
         guard canExport else { return }
-        export = ExportModel(options: options, archive: folder, who: section == .deleted ? .deleted : .current)
+        Task {
+            guard await lock.confirmExport(), canExport else { return }
+            export = ExportModel(options: options, archive: folder, who: section == .deleted ? .deleted : .current)
+        }
     }
 
+    // MARK: For the home screen
+
+    func latest() async -> [LatestItem] {
+        guard !lock.isLocked, let library = try? await reader?.library() else { return [] }
+        return library.recent.prefix(3).map {
+            LatestItem(id: "\($0.id)", kind: .contacts, symbol: "person.crop.circle", text: $0.name, detail: $0.lines.first ?? "Changed", date: Date(ms: $0.at))
+        }
+    }
+
+    // MARK: For Insights
+
+    func insightFeed() async -> InsightFeed? { phase == .ready && !lock.isLocked ? try? await reader?.insightFeed() : nil }
+    func reveal(_ kind: InsightFeed.Kind?, _ ref: Int64) { show(ref) }
+
     // MARK: Restoring
+
+    /// One without a sheet of its own. Quitting has to wait for it too.
+    func track(_ r: RestoreModel) { latestRestore = r }
 
     func startRestore(from set: URL? = nil) { restore = RestoreModel(options: options, near: folder, source: set) }
 
@@ -189,7 +231,11 @@ final class AppModel {
         options.remember(folder: restored)
         phase = .starting
         await open()
-        return nil
+        switch phase {
+        case .ready: return nil
+        case .failed(let text): return text
+        default: return "The restored archive could not be opened."
+        }
     }
 
     // MARK: Reading
@@ -292,7 +338,7 @@ final class AppModel {
     // MARK: Words for the menu bar
 
     var needsAttention: Bool {
-        if problem != nil || backup.needsAttention || (status?.missing ?? 0) > 0 { return true }
+        if problem != nil || phase == .ready && backup.needsAttention || (status?.missing ?? 0) > 0 { return true }
         switch phase {
         case .failed, .needsKey: return true
         default: return false
@@ -334,6 +380,7 @@ final class AppModel {
     }
 
     func saveVCard(_ card: CardContent, at time: Int64) async {
+        guard await lock.confirmExport(), !lock.isLocked else { return }
         var photo: Data?
         if let sha = card.photo {
             do { photo = try await reader?.photoData(sha) } catch { return actionProblem = "\(error)" }

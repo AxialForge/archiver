@@ -10,6 +10,10 @@ public final class BackupRunner {
     /// Bytes copied and bytes to copy.
     public var progress: (Int64, Int64) -> Void = { _, _ in }
     public var isCancelled: () -> Bool = { false }
+    /// After a check found damage: reads what is already there, and copies anew what is bad. Slow, like a check.
+    public var repairs = false
+    /// This Mac, to tell its restore points from another one's.
+    public var mac: String?
     var now = Date()
     var calendar = Calendar.current
 
@@ -34,16 +38,19 @@ public final class BackupRunner {
         clearLeftovers(set)
 
         // Photos first, so that a snapshot never refers to a file the backup lacks.
-        let wanted = try snapshot.photos().map(archive.media.url(for:))
+        let shas = try snapshot.photos()
         var todo: [(url: URL, size: Int64)] = [], missing = 0
-        for url in wanted {
-            let name = url.lastPathComponent
+        for sha in shas {
+            let url = archive.media.url(for: sha), there = Files.size(set.file(named: url.lastPathComponent))
             guard let size = Files.size(url) else {
                 // Gone from the archive. Fine if the backup still has it.
-                if Files.size(set.file(named: name)) == nil { missing += 1 }
+                if there == nil { missing += 1 }
                 continue
             }
-            if Files.size(set.file(named: name)) != size { todo.append((url, size)) }
+            if there == size { continue }
+            // Before anything in the backup is replaced, the archive's own copy has to prove itself. It may be the damaged one.
+            if there != nil, (try? archive.media.read(sha) { _ in }) == nil { continue }
+            todo.append((url, size))
         }
         let total = todo.reduce(0) { $0 + $1.size } + (Files.size(local) ?? 0)
         try checkSpace(for: total)
@@ -63,22 +70,39 @@ public final class BackupRunner {
         let sha = try Files.copy(local, to: set.snapshotsFolder.appendingPathComponent(name + ".db"), isCancelled: isCancelled)
         let made = BackupSet.Snapshot(
             name: name, createdAt: Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down)), contacts: try snapshot.contacts(),
-            photos: wanted.count - missing, missingPhotos: missing,
-            size: Files.size(local) ?? 0, sha256: sha)
+            photos: shas.count - missing, missingPhotos: missing,
+            size: Files.size(local) ?? 0, sha256: sha, mac: mac)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         // Written last. From here on the restore point counts.
         do { try encoder.encode(made).write(to: set.snapshotsFolder.appendingPathComponent(name + ".json"), options: .atomic) } catch { throw ArchiveError.cannotWrite(set.folder.path) }
+        if repairs { try setAside(set) }
         progress(total, total)
-        set.prune(calendar: calendar)
+        set.prune(calendar: calendar, mac: mac)
         return Result(set: set.folder, snapshot: made, copiedFiles: todo.count, copiedBytes: todo.reduce(0) { $0 + $1.size })
+    }
+
+    /// Only once the new restore point is complete. Renamed, not deleted: a restore may still get something out of them.
+    private func setAside(_ set: BackupSet) throws {
+        let snapshots = try set.snapshots().filter { s in try set.isBad { try Files.hash(set.database(of: s), isCancelled: isCancelled) == s.sha256 } }.map(set.database(of:))
+        for url in snapshots {
+            // The list first: without it, the file no longer counts.
+            for file in [url.deletingPathExtension().appendingPathExtension("json"), url] {
+                let aside = file.appendingPathExtension("damaged")
+                try? FileManager.default.removeItem(at: aside) // an earlier one of ours
+                try? FileManager.default.moveItem(at: file, to: aside)
+            }
+        }
     }
 
     /// Half-written files of an interrupted backup. Only names this code makes.
     private func clearLeftovers(_ set: BackupSet) {
         guard let all = FileManager.default.enumerator(at: set.folder, includingPropertiesForKeys: nil) else { return }
-        for case let url as URL in all where url.lastPathComponent.hasSuffix(BackupSet.partial) { try? FileManager.default.removeItem(at: url) }
+        let isShared = set.snapshots().contains { $0.mac != nil && $0.mac != mac }
+        /// Another Mac may be writing it at this moment.
+        func isOld(_ url: URL) -> Bool { !isShared || (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate.map { Date().timeIntervalSince($0) > 86_400 } ?? false }
+        for case let url as URL in all where url.lastPathComponent.hasSuffix(BackupSet.partial) && isOld(url) { try? FileManager.default.removeItem(at: url) }
     }
 
     private func checkSpace(for bytes: Int64) throws {

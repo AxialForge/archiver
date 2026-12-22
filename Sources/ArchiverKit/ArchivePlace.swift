@@ -61,6 +61,8 @@ public struct ArchivePlace: Sendable {
         self.oldDomain = oldDomain ?? kind.oldBundleID
         demoTakesOver = options.demoTakesOver
         demo = options.demo?.appendingPathComponent(kind.rawValue)
+        // An empty demo is a new Mac. Without its folder, a restore would look for another place, outside the demo.
+        if let demo { try? FileManager.default.createDirectory(at: demo, withIntermediateDirectories: true) }
         self.defaults = defaults ?? options.defaults(kind.rawValue)
     }
 

@@ -18,9 +18,13 @@ Only for the archives you set up, and always without changing anything.
 
 ## What it stores
 - **Four separate archives**, in the folders you choose. Databases are encrypted with SQLCipher (AES-256), files with AES-256-GCM. Each has its own key.
-- **The keys**, in your login Keychain.
+- **The keys**, in your login Keychain: one for each archive, and your recovery key.
+- **A key file**, on this Mac and next to every backup. It holds the archives' keys, encrypted (AES-256-GCM) with your recovery key. How many archives there are can be guessed from its size, nothing more.
 - **Settings**, in the app's preferences. They hold nothing from the archives.
 - **Backups**, where you put them, encrypted with the same keys. File names, sizes, dates and some counts can be seen without the key.
+
+## Insights
+Insights works out who you are in touch with, and how often. It does that on this Mac, keeps the result in memory only, and drops it when the app locks or its window closes. It keeps no message text. To leave out spam it uses the same sorting as Messages, which looks at a chat's recent texts, and nothing of that is kept either. The one thing it saves is your corrections to who is who, in a small encrypted file whose key is in your Keychain. That file is not part of the backups.
 
 ## What is not encrypted
 - **Exports.** Anyone who can open the folder can read them.
@@ -28,4 +32,4 @@ Only for the archives you set up, and always without changing anything.
 - **Apple's own data.** Turn on FileVault to protect it.
 
 ## What the lock does
-Touch ID or your Mac password guards the window for all archives together, and locking clears what was loaded. It does not protect against software that runs as you with full access to this Mac.
+Touch ID or your Mac password guards the window for all archives together, and locking clears what was loaded. Exports ask again, because they are not encrypted, unless you turned the lock off. It does not protect against software that runs as you with full access to this Mac.

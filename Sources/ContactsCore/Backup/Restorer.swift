@@ -69,6 +69,8 @@ public final class Restorer {
             } catch let e as ArchiveError {
                 // One bad file must not cost the rest. A full disk must stop it.
                 if case .cannotWrite = e { throw e }
+                // So must a drive that is no longer there. Everything after this would count as lost.
+                guard set.isReachable else { throw ArchiveError.unreachable(set.folder.path) }
                 try? FileManager.default.removeItem(at: target)
                 lost += 1
             }
@@ -86,17 +88,20 @@ public final class Restorer {
         let store = try MediaStore(checking: set.mediaFolder, key: key)
         for s in all {
             if isCancelled() { throw Cancelled() }
-            guard try Files.hash(set.database(of: s), isCancelled: isCancelled) == s.sha256 else { problems.append("Restore point \(s.name) is damaged."); continue }
+            guard try !set.isBad({ try Files.hash(set.database(of: s), isCancelled: isCancelled) == s.sha256 }) else { problems.append("Restore point \(s.name) is damaged."); continue }
             wanted.formUnion(try open(set.database(of: s)).photos())
         }
         var lost = 0
         for (n, sha) in wanted.sorted().enumerated() {
             if isCancelled() { throw Cancelled() }
-            do { try store.read(sha) { _ in } } catch ArchiveError.damagedMedia {
+            if try set.isBad({ try store.read(sha) { _ in }; return true }) {
                 lost += 1
                 let file = store.url(for: sha), aside = file.appendingPathExtension("damaged")
-                try? FileManager.default.removeItem(at: aside) // an earlier one of ours
-                try? FileManager.default.moveItem(at: file, to: aside)
+                // The one that was set aside before may be all there is. It only makes way for another.
+                if FileManager.default.fileExists(atPath: file.path) {
+                    try? FileManager.default.removeItem(at: aside)
+                    try? FileManager.default.moveItem(at: file, to: aside)
+                }
             }
             progress(n + 1, wanted.count)
         }

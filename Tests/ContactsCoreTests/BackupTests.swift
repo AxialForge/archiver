@@ -34,6 +34,45 @@ import Testing
         try bytes.write(to: url)
     }
 
+    @Test func aDriveThatDisappearsStopsTheRestore() throws {
+        try backUp()
+        let set = try set, r = try Restorer(set, key: lab.key), drive = drive, target = lab.folder.appendingPathComponent("half")
+        r.progress = { done, _ in if done == 1 { try? FileManager.default.moveItem(at: drive, to: drive.appendingPathExtension("away")) } }
+        #expect(throws: ArchiveError.unreachable(set.folder.path)) { try r.restore(#require(set.snapshots().first), to: target) }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
+    @Test func aDamagedArchiveNeverReplacesAGoodBackup() throws {
+        try backUp(at: Date() - 60)
+        let mine = lab.archive.media.url(for: try #require(try lab.archive.db.photos().first))
+        try Data(contentsOf: mine).prefix(500).write(to: mine)
+        #expect(try backUp().copiedFiles == 0)
+        #expect(try Restorer(set, key: lab.key).verify() == [])
+    }
+
+    /// The archive has lost the photo too. Checking twice must not throw away what was set aside.
+    @Test func whatWasSetAsideStaysIfThereIsNothingBetter() throws {
+        try backUp()
+        let photo = try #require(files("/media/").first)
+        try flip(photo, at: 100)
+        _ = try Restorer(set, key: lab.key).verify()
+        _ = try Restorer(set, key: lab.key).verify()
+        #expect(files(photo.lastPathComponent + ".damaged").count == 1)
+    }
+
+    @Test func aRepairReplacesWhatIsDamaged() throws {
+        try backUp(at: Date() - 3 * 86_400)
+        try flip(#require(files("/media/").first), at: 100)
+        try flip(#require(files("/snapshots/").first { $0.pathExtension == "db" }), at: 100)
+        try backUp()
+        #expect(try !Restorer(set, key: lab.key).verify().isEmpty)
+        try backUp(at: Date() + 60) { $0.repairs = true }
+        #expect(try Restorer(set, key: lab.key).verify() == [])
+        #expect(!files(".damaged").isEmpty, "set aside, not deleted")
+        let r = try Restorer(set, key: lab.key).restore(#require(try set.snapshots().first), to: lab.folder.appendingPathComponent("repaired"))
+        #expect(r.contacts == 6 && r.lostPhotos == 0)
+    }
+
     /// The Mac is gone: only the drive and the written-down recovery key are left.
     @Test func restoreWithOnlyTheRecoveryKey() throws {
         try backUp()

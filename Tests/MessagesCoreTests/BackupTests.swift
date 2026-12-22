@@ -118,6 +118,107 @@ final class BackupTests: XCTestCase {
         }
     }
 
+    /// Unplugging must stop a restore. It used to end as a success, with everything after that moment missing.
+    func testADriveThatDisappearsStopsTheRestore() throws {
+        for style in [BackupSet.Style.files, .packs] {
+            let place = root.appendingPathComponent("gone-" + style.rawValue), target = root.appendingPathComponent("half-" + style.rawValue)
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            let runner = BackupRunner(archive: archive, into: place, style: style)
+            runner.packSize = 100_000
+            _ = try runner.run()
+            let set = try BackupSet(at: place), r = try Restorer(set, key: key)
+            r.progress = { done, _ in if done == 1 { try? FileManager.default.moveItem(at: place, to: place.appendingPathExtension("away")) } }
+            XCTAssertThrowsError(try r.restore(XCTUnwrap(set.snapshots().first), to: target)) { XCTAssertEqual($0 as? ArchiveError, .unreachable(set.folder.path)) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+            // Plugged in again, it works, also if something was left behind.
+            try FileManager.default.moveItem(at: place.appendingPathExtension("away"), to: place)
+            try FileManager.default.createDirectory(at: target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + " (unfinished)"), withIntermediateDirectories: true)
+            XCTAssertEqual(try Restorer(set, key: key).restore(XCTUnwrap(set.snapshots().first), to: target).lostMedia, 0)
+        }
+    }
+
+    /// A bad spot on the drive gives a read error, not wrong bytes.
+    func testAFileThatCannotBeReadIsRepairedToo() throws {
+        for style in [BackupSet.Style.files, .packs] {
+            try? FileManager.default.removeItem(at: drive)
+            try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+            try backUp(style, at: Date() - 60)
+            let victim = try XCTUnwrap(style == .files ? all("").first { $0.path.contains("/media/") && !$0.hasDirectoryPath } : all(".pack").first)
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: victim.path)
+            XCTAssertFalse(try Restorer(BackupSet(at: drive), key: key).verify().isEmpty)
+            try backUp(style) { $0.repairs = true }
+            XCTAssertEqual(try Restorer(BackupSet(at: drive), key: key).verify(), [], style.rawValue)
+        }
+    }
+
+    func testADamagedArchiveNeverReplacesAGoodBackup() throws {
+        try backUp(at: Date() - 60)
+        let mine = try XCTUnwrap((FileManager.default.enumerator(at: folder.appendingPathComponent("media"), includingPropertiesForKeys: nil)?.allObjects as? [URL])?.first { !$0.hasDirectoryPath })
+        try Data(contentsOf: mine).prefix(500).write(to: mine)
+        XCTAssertEqual(try backUp().copiedFiles, 0)
+        XCTAssertEqual(try backUp(at: Date() + 60) { $0.repairs = true }.snapshot.missingMedia, 0)
+        XCTAssertEqual(try Restorer(BackupSet(at: drive), key: key).verify(), [], "the backup still has the good one")
+    }
+
+    /// The archive lost a file that is whole inside a damaged pack. It must stay within reach.
+    func testAPackThatIsStillNeededIsNotPutAway() throws {
+        try backUp(.packs, at: Date() - 60)
+        let set = try BackupSet(at: drive), pack = try XCTUnwrap(set.packs().first), first = pack.pack.entries[0], last = try XCTUnwrap(pack.pack.entries.last)
+        XCTAssertGreaterThan(pack.pack.entries.count, 1)
+        var bytes = try Data(contentsOf: pack.url); bytes[Int(first.offset) + 100] ^= 1; try bytes.write(to: pack.url)
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("media/\(last.name.prefix(2))/\(last.name)"))
+        try backUp(.packs) { $0.repairs = true }
+        let r = try Restorer(set, key: key).restore(XCTUnwrap(set.snapshots().first), to: root.appendingPathComponent("rescued"))
+        XCTAssertEqual([r.messages, r.lostMedia], [6, 0])
+    }
+
+    func testMacsThatShareABackupKeepTheirOwnRestorePoints() throws {
+        let noon = Calendar.current.startOfDay(for: Date()).addingTimeInterval(43_200)
+        try backUp(at: noon) { $0.mac = "A" }
+        try backUp(at: noon + 60) { $0.mac = "B" }
+        XCTAssertEqual(Set(try BackupSet(at: drive).snapshots().compactMap(\.mac)), ["A", "B"])
+        let partial = try BackupSet(at: drive).snapshotsFolder.appendingPathComponent("x.db" + BackupSet.partial)
+        try Data(count: 9).write(to: partial)
+        try backUp(at: noon + 120) { $0.mac = "A" }
+        XCTAssertEqual(try BackupSet(at: drive).snapshots().map(\.mac), ["A", "B"], "one per day for each")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: partial.path), "the other one may be writing it")
+    }
+
+    /// A damaged database cannot be told from a wrong key by opening it.
+    func testADamagedNewestRestorePointDoesNotBlameTheKey() throws {
+        try backUp(at: Date() - 3 * 86_400)
+        try backUp()
+        let set = try BackupSet(at: drive), points = set.snapshots()
+        XCTAssertEqual(points.count, 2)
+        var bytes = try Data(contentsOf: set.database(of: points[0]))
+        bytes[100] ^= 1
+        try bytes.write(to: set.database(of: points[0]))
+        let back = try Restorer(set, key: key).restore(points[1], to: root.appendingPathComponent("older"))
+        XCTAssertEqual([back.messages, back.lostMedia], [6, 0])
+        XCTAssertThrowsError(try Restorer(set, key: MasterKey())) { XCTAssertEqual($0 as? ArchiveError, .wrongKey) }
+    }
+
+    func testARepairReplacesWhatIsDamaged() throws {
+        for style in [BackupSet.Style.files, .packs] {
+            try? FileManager.default.removeItem(at: drive)
+            try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: true)
+            try backUp(style, at: Date() - 60)
+            let set = try BackupSet(at: drive)
+            func spoil(_ url: URL) throws { var b = try Data(contentsOf: url); b[100] ^= 1; try b.write(to: url) }
+            try spoil(XCTUnwrap(style == .files ? all("").first { $0.path.contains("/media/") && !$0.hasDirectoryPath } : all(".pack").first))
+            try spoil(set.database(of: XCTUnwrap(set.snapshots().first)))
+            XCTAssertEqual(try Restorer(BackupSet(at: drive), key: key).verify().count, style == .files ? 1 : 2, "the only restore point is damaged, so its media is not known")
+            XCTAssertEqual(try backUp(style).copiedFiles, 0, "an ordinary backup goes by name and size")
+            XCTAssertFalse(try Restorer(BackupSet(at: drive), key: key).verify().isEmpty)
+            let r = try backUp(style, at: Date() + 60) { $0.repairs = true }
+            XCTAssertTrue((1...3).contains(r.copiedFiles), "\(r.copiedFiles)")
+            XCTAssertEqual(try Restorer(BackupSet(at: drive), key: key).verify(), [], style.rawValue)
+            if style == .packs { XCTAssertFalse(all(".damaged").isEmpty, "set aside, not deleted") }
+            let back = try Restorer(set, key: key).restore(XCTUnwrap(set.snapshots().first), to: root.appendingPathComponent("repaired-" + style.rawValue))
+            XCTAssertEqual([back.messages, back.lostMedia], [6, 0])
+        }
+    }
+
     func testDamageIsFoundAndCostsOnlyThatFile() throws {
         for style in [BackupSet.Style.files, .packs] {
             try? FileManager.default.removeItem(at: drive)

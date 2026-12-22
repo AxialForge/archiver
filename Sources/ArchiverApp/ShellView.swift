@@ -1,21 +1,27 @@
 import ArchiverKit
+import InsightsUI
 import SwiftUI
 
 struct ShellView: View {
     @Environment(ShellModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         ZStack {
             // The content is taken away, not covered.
             if !model.hasStarted { ProgressView() } else if model.lock.isLocked { LockView() } else {
                 switch model.screen {
                 case .home: HomeView()
                 case .settings: AppSettingsView().toolbar { HomeButton() }
-                case .archive(let kind): model.section(kind).screens.toolbar { HomeButton() }.id(kind)
+                case .insights: InsightsView(model.insights).toolbar { HomeButton() }
+                case .backups: BackupsView().toolbar { HomeButton() }
+                case .archive(let kind): model.section(kind).screens.navigationTitle(kind.title).toolbar { HomeButton() }.id(kind)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: $model.keySheet) { KeySheet(purpose: $0) }
+        .sheet(isPresented: $model.isRestoring) { if let r = model.restore { RestoreAllView(restore: r) } }
     }
 }
 

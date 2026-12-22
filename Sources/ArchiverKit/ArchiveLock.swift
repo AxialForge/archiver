@@ -102,6 +102,9 @@ public final class ArchiveLock {
         } catch { return false }
     }
 
+    /// An export is not encrypted, so it needs the owner, also while the window is open.
+    public func confirmExport() async -> Bool { !isAvailable || rule == .never ? true : await confirm("make an unencrypted copy") }
+
     // MARK: The setting
 
     /// For the switch in Settings. Turning it back on starts with the default.

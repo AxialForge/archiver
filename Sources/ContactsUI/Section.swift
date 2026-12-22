@@ -27,6 +27,7 @@ extension AppModel: ArchiveSection {
         get { settings.isPaused }
         set { settings.isPaused = newValue }
     }
+    var checkTrouble: String? { problem }
     var advice: String? { problem ?? backup.advice ?? (status?.missing).flatMap { $0 > 0 ? Format.count($0, "contact missing", "contacts missing") : nil } }
     func checkIfDue(trigger: String) async { await checkIfDue() }
 
@@ -39,6 +40,48 @@ extension AppModel: ArchiveSection {
         latestExport?.cancel()
         backup.cancel()
         latestRestore?.cancel()
+    }
+
+    var archiveURL: URL { folder }
+    func backupStatus(_ place: UUID) -> BackupStatus? { phase == .ready ? backup.status(place) : nil }
+    func backUp(_ place: UUID) async { 
+        guard phase == .ready else { return }
+        await backup.backUp(place, folder: folder)
+        if backup.needsReread(place) { await backup.verify(place) }
+    }
+    func verifyBackup(_ place: UUID) async { if phase == .ready { await backup.verify(place) } }
+    func cancelBackup() { backup.cancel() }
+    func readBackups() async { if phase == .ready { await backup.readAll(archiveID: archiveID) } }
+
+    /// Newest first. A drive can hold backups of several Macs.
+    private nonisolated static func backups(in place: URL) -> [(set: BackupSet, date: Date)] {
+        BackupSet.all(in: place).compactMap { s in s.snapshots().first.map { (s, $0.createdAt) } }.sorted { $0.date > $1.date }
+    }
+    func newestBackup(in place: URL) async -> Date? { await Task.detached { Self.backups(in: place).first?.date }.value }
+
+    func restoreNewest(from place: URL, key: String) async -> RestoreOutcome {
+        guard phase == .setup else { return .failed("There is already an archive on this Mac.") }
+        let all = await Task.detached { Self.backups(in: place) }.value
+        guard !all.isEmpty else { return .failed("There is no backup of it here.") }
+        // A drive can hold backups of several Macs. The newest that this key opens is the one.
+        var opened: (set: BackupSet, point: BackupSet.Snapshot)?
+        for (set, _) in all where opened == nil {
+            let own = KeyRing.shared.archiveKey(for: set.archiveID, typed: key, near: [place, set.folder.deletingLastPathComponent(), set.folder])
+            guard let mine = try? MasterKey(recoveryKey: own) else { return .failed("\(ArchiveError.badRecoveryKey)") }
+            opened = await Task.detached { set.newestWhole().flatMap { point in (try? Restorer(set, key: mine)).map { _ in (set, point) } } }.value
+        }
+        guard let opened else { return .failed("That key does not open this backup, or no restore point in it is whole.") }
+        let r = RestoreModel(options: LaunchOptions.current, near: folder, source: opened.set.folder)
+        (r.typedKey, r.chosen) = (key, opened.point.name)
+        track(r)
+        await r.run()
+        guard case .finished(let result) = r.phase else {
+            if case .failed(let text) = r.phase { return .failed(text) }
+            return .failed(r.problem ?? "It was stopped.")
+        }
+        // The restored copy is whole. Say where it is, rather than leave it unmentioned.
+        if let problem = await use(result.folder, typedKey: r.usedKey) { return .failed("\(problem) The restored copy is in \(result.folder.path).") }
+        return .restored(from: opened.point.createdAt, lost: result.lostPhotos)
     }
 
     var screens: AnyView { AnyView(RootView().environment(self)) }
