@@ -168,7 +168,11 @@ final class BackupModel {
         defer { BackupTurn.shared.pass(); ProcessInfo.processInfo.endActivity(activity); running = nil }
         do {
             _ = try await Task.detached(priority: .utility) { [weak self] in
-                let runner = BackupRunner(archive: try Archive.open(at: folder, keyStore: options.keyStore), into: url)
+                // Only if the place itself is there: a missing drive must not become a folder on this Mac.
+                guard FileManager.default.fileExists(atPath: url.path) else { throw ArchiveError.unreachable(url.path) }
+                let home = try BackupLayout.prepare(in: url)
+                if !BackupSet.all(in: home).contains(where: { $0.archiveID == mine }), let old = BackupSet.all(in: url).first(where: { $0.archiveID == mine }) { BackupLayout.bringIn(old.folder, to: home) }
+                let runner = BackupRunner(archive: try Archive.open(at: folder, keyStore: options.keyStore), into: home)
                 runner.isCancelled = { stop.isSet }
                 runner.repairs = repairs
                 runner.mac = MacID.current
@@ -176,7 +180,7 @@ final class BackupModel {
                 return try runner.run()
             }.value
             change(id) { ($0.lastTry, $0.lastSuccess, $0.problem, $0.hasWarned) = (started, started, nil, nil) }
-            do { try await KeyRing.shared.writeCopy(into: url, with: mine) } catch {
+            do { try await KeyRing.shared.writeCopy(into: BackupLayout.home(in: url), with: mine) } catch {
                 change(id) { $0.problem = "The backup is complete, but the key file could not be written next to it. Until it is, only this archive's own key opens the backup." }
             }
             UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.warning(id)])
@@ -195,7 +199,7 @@ final class BackupModel {
         let options = options, url = d.url, stop = stop, started = Date(), mine = archiveID
         do {
             verified[id] = try await Task.detached(priority: .utility) { [weak self] in
-                guard let set = BackupSet.all(in: url).first(where: { mine == nil || $0.archiveID == mine }) else { throw ArchiveError.notABackup(url.path) }
+                guard let set = BackupLayout.folders(in: url).flatMap(BackupSet.all).first(where: { mine == nil || $0.archiveID == mine }) else { throw ArchiveError.notABackup(url.path) }
                 guard let key = try options.keyStore(set.archiveID).load() else { throw ArchiveError.keyMissing }
                 let r = try Restorer(set, key: key)
                 r.isCancelled = { stop.isSet }
@@ -278,7 +282,7 @@ final class BackupModel {
             var c = Contents()
             c.isReachable = FileManager.default.fileExists(atPath: url.path)
             // Another archive may have its backup in the same place.
-            guard let set = BackupSet.all(in: url).first(where: { mine == nil || $0.archiveID == mine }) else { return c }
+            guard let set = BackupLayout.folders(in: url).flatMap(BackupSet.all).first(where: { mine == nil || $0.archiveID == mine }) else { return c }
             (c.snapshots, c.size, c.folder) = (set.snapshots(), set.size(), set.folder)
             if isCloud { c.waitingForUpload = Self.waitingForUpload(in: set.folder) }
             return c

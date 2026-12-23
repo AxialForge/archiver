@@ -64,11 +64,14 @@ import Testing
     /// Uses made-up settings files, never those of the real apps.
     @Test func oldArchivesAreOfferedAndKeepTheirSettings() throws {
         let old = "archiver.test.\(UUID().uuidString)", new = "archiver.test.\(UUID().uuidString)", mine = try #require(UserDefaults(suiteName: new))
-        defer { UserDefaults.standard.removePersistentDomain(forName: old); mine.removePersistentDomain(forName: new) }
-        UserDefaults.standard.setPersistentDomain(["archiveFolder": "/made/up/place", "checkInterval": 300, "backupDestinations": Data([1, 2]), "reminderDays": 7, "looksForVersions": true, "theme": "dark"], forName: old)
+        let made = FileManager.default.temporaryDirectory.appendingPathComponent(old), there = made.appendingPathComponent("archive")
+        try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: there.appendingPathComponent("archive.json"))
+        defer { try? FileManager.default.removeItem(at: made); UserDefaults.standard.removePersistentDomain(forName: old); mine.removePersistentDomain(forName: new) }
+        UserDefaults.standard.setPersistentDomain(["archiveFolder": there.path, "checkInterval": 300, "backupDestinations": Data([1, 2]), "reminderDays": 7, "looksForVersions": true, "theme": "dark"], forName: old)
         mine.set(1, forKey: "reminderDays")
-        let place = ArchivePlace(.messages, options: StartOptions(arguments: ["app"]), oldDomain: old, defaults: mine)
-        #expect(place.folder.path == "/made/up/place")
+        let place = ArchivePlace(.messages, options: StartOptions(arguments: ["app"]), oldDomain: old, defaults: mine, storageRoot: made.appendingPathComponent("Storage"))
+        #expect(place.folder.path == there.path)
         #expect(!place.isRemembered, "found, but not opened without a click")
         place.copyOldSettings()
         place.remember(place.folder)

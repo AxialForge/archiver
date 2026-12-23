@@ -14,6 +14,8 @@ final class RestoreModel: Identifiable {
     var chosen: String?
     var typedKey = ""
     private(set) var needsKey = false
+    /// Its keys lie openly next to it.
+    private(set) var isOpen = false
     private(set) var problem: String?
 
     @ObservationIgnored private let options: LaunchOptions
@@ -40,15 +42,16 @@ final class RestoreModel: Identifiable {
     func look(in url: URL) {
         problem = nil
         do {
-            let found = try BackupSet(at: url)
+            let found = try BackupLayout.folders(in: url).lazy.compactMap { try? BackupSet(at: $0) }.first ?? BackupSet(at: url)
             (set, snapshots) = (found, found.snapshots())
             chosen = snapshots.first?.name
+            isOpen = KeyRing.isOpen([found.folder.deletingLastPathComponent(), found.folder])
             needsKey = (try? options.keyStore(found.archiveID).load()) == nil
             if snapshots.isEmpty { problem = "This backup has no complete restore point." }
         } catch { (set, snapshots, problem) = (nil, [], BackupModel.words(error)) }
     }
 
-    var canStart: Bool { chosen != nil && (!needsKey || !typedKey.isEmpty) }
+    var canStart: Bool { chosen != nil && (!needsKey || isOpen || !typedKey.isEmpty) }
 
     func run() async {
         guard let set, let snapshot = snapshots.first(where: { $0.name == chosen }) else { return }
@@ -64,7 +67,10 @@ final class RestoreModel: Identifiable {
         phase = .running(done: 0, total: snapshot.photos)
         stop.clear()
         // Next to the current archive, or in its usual place if there is none yet.
-        let parent = archive.deletingLastPathComponent(), usual = parent.appendingPathComponent("Contacts Archive")
+        let parent = StartOptions.current.demo == nil ? ArchivePlace.storageRoot : archive.deletingLastPathComponent()
+        // On a new Mac there is none yet.
+        try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let usual = parent.appendingPathComponent("Contacts Archive")
         let base = "Restored Contacts Archive " + snapshot.createdAt.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         let folder = !FileManager.default.fileExists(atPath: usual.path) && !Archive.exists(at: archive) ? usual : (1...999).lazy.map { n in parent.appendingPathComponent(n == 1 ? base : "\(base) \(n)") }.first { !FileManager.default.fileExists(atPath: $0.path) }!
         let stop = stop
@@ -145,7 +151,7 @@ private struct RestoreChoices: View {
                 }
             }
             Text("Restoring makes a new copy of the archive. Contacts itself and your current archive are not changed.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if restore.needsKey {
+            if restore.needsKey, !restore.isOpen {
                 KeyField(text: $restore.typedKey)
                 Text("This Mac does not have the key for this backup. Type your recovery key: the one for everything, or this archive's own.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

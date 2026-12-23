@@ -40,6 +40,9 @@ public struct RecoveryKey: Equatable, Sendable {
 
 /// The keys of all archives in one file, sealed with the one recovery key. A copy lies next to every backup.
 /// The archives themselves know nothing of it: each still opens with its own key.
+///
+/// Without full encryption the same keys are in it openly. The archives stay as they are, but whoever has the files can
+/// open them. That makes changing between the levels quick, whatever the size.
 public struct KeyFile: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         /// "messages", "voicemail" and so on.
@@ -53,18 +56,24 @@ public struct KeyFile: Codable, Equatable, Sendable {
 
     let format: Int
     public let id: String
-    let sealed: Data
+    let sealed: Data?
+    /// Only without full encryption.
+    public let plain: Keys?
+    public var isPlain: Bool { plain != nil }
 
     public init(_ keys: Keys, id: String = UUID().uuidString, sealedWith key: RecoveryKey) throws {
-        (format, self.id) = (1, id)
+        (format, self.id, plain) = (1, id, nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         sealed = try AES.GCM.seal(encoder.encode(keys), using: Self.derived(key), authenticating: Self.label(1, id)).combined!
     }
 
+    /// Readable by anyone.
+    public init(plain keys: Keys, id: String = UUID().uuidString) { (format, self.id, sealed, plain) = (2, id, nil, keys) }
+
     /// Nil if the key is another one, or the file was changed.
     public func open(with key: RecoveryKey) -> Keys? {
-        guard format == 1, let box = try? AES.GCM.SealedBox(combined: sealed),
+        guard format == 1, let sealed, let box = try? AES.GCM.SealedBox(combined: sealed),
               let data = try? AES.GCM.open(box, using: Self.derived(key), authenticating: Self.label(format, id)) else { return nil }
         return try? JSONDecoder().decode(Keys.self, from: data)
     }

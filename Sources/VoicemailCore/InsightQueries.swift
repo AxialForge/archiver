@@ -9,4 +9,7 @@ extension Archive {
         }
         return f
     }
+
+    /// When things happened, for the summary on the home screen.
+    public func activity(since: Int64) throws -> [Int64] { try voicemails().map(\.receivedAt).filter { $0 >= since } }
 }

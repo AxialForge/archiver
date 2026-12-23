@@ -9,14 +9,13 @@ import Observation
 final class AppModel {
     enum Phase: Equatable { case starting, setup, recovery(String), needsKey, failed(String), ready }
     enum Section: String, CaseIterable, Identifiable {
-        case home = "Overview", notes = "Notes", memos = "Voice Memos", backup = "Backup", settings = "Settings"
+        case home = "Overview", notes = "Notes", memos = "Voice Memos", settings = "Settings"
         var id: Self { self }
         var symbol: String {
             switch self {
             case .home: "house"
             case .notes: "note.text"
             case .memos: "waveform"
-            case .backup: "externaldrive.badge.timemachine"
             case .settings: "gearshape"
             }
         }
@@ -90,6 +89,7 @@ final class AppModel {
     /// Safe to call from anywhere, any number of times.
     func start() async {
         if starting == nil {
+            settle()
             starting = Task {
                 if place.isRemembered, Archive.exists(at: archiveFolder) { await open() }
                 else if place.isRemembered { phase = .failed("There is no archive in \(archiveFolder.path). If it is on another drive, attach that drive. Archiver keeps trying.") }
@@ -99,6 +99,12 @@ final class AppModel {
         await starting?.value
     }
 
+    /// The archive belongs in Archiver's own folder.
+    private func settle() {
+        place.settle()
+        if place.isRemembered { archiveFolder = place.folder }
+    }
+
     @ObservationIgnored private var isHeld = false
     /// The separate app's archive is where this one would go.
     var canTakeOver: Bool { !place.isRemembered && Archive.exists(at: archiveFolder) }
@@ -106,6 +112,13 @@ final class AppModel {
     func retry() async {
         isHeld = false
         if Archive.exists(at: archiveFolder) { await open() }
+    }
+
+    /// If the keys lie openly, a Keychain without this one is no reason to ask. False if there was nothing to mend.
+    private func mendKey() -> Bool {
+        let info = (try? Data(contentsOf: archiveFolder.appendingPathComponent("archive.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard let id = info?["id"] as? String, let own = KeyRing.shared.plainKey(for: id), let key = try? MasterKey(recoveryKey: own) else { return false }
+        return (try? options.keyStore(id).save(key)) != nil
     }
 
     private func open() async {
@@ -120,7 +133,7 @@ final class AppModel {
             followPlaces()
             await refreshStatus()
             if isWindowOpen { await windowOpened() }
-        } catch ArchiveError.keyMissing { phase = .needsKey } catch ArchiveError.keychain(let code) {
+        } catch ArchiveError.keyMissing { if mendKey() { await open() } else { phase = .needsKey } } catch ArchiveError.keychain(let code) {
             isHeld = true // asking again every half minute would be a flood of password questions
             phase = .failed("macOS did not hand over the key to this archive (\(code)). Try again, and choose Always Allow when macOS asks.")
         } catch { phase = .failed("\(error)") }
@@ -172,22 +185,26 @@ final class AppModel {
         return try? options.keyStore(id).load()?.recoveryKey
     }
 
-    func choose(folder new: URL) -> String? {
-        let path = new.resolvingSymlinksInPath().path
-        let isLocal = (try? new.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? true
-        if !isLocal || path.contains("/Library/Mobile Documents") || path.contains("/Library/CloudStorage") {
-            return "Choose a folder on this Mac or an attached drive. Shared and cloud folders are for backups only."
-        }
-        archiveFolder = Archive.exists(at: new) ? new : new.appendingPathComponent("Notes Archive")
+    /// Makes a new archive, or opens the one already in the chosen folder.
+    /// The first one can take long. Nobody has to wait for it.
+    private func firstCheck() { Task { await check() } }
+
+    func setUp() async -> String? {
+        guard phase == .setup else { return nil }
+        guard isAllowed else { return "Archiver may not read this yet." }
+        await createArchive()
+        if case .failed(let text) = phase { return text }
         return nil
     }
+    var isAllowed: Bool { canReadSources() }
+    func allow() async { NSWorkspace.shared.open(MacAccess.fullDiskSettings) }
+    func startEarlierRestore() { if phase == .ready { startRestore() } }
 
-    /// Makes a new archive, or opens the one already in the chosen folder.
     func createArchive() async {
         if Archive.exists(at: archiveFolder) {
             takeOver()
             await open()
-            return await check()
+            return firstCheck()
         }
         do {
             let made = try Archive.create(at: archiveFolder, keyStore: options.keyStore)
@@ -195,7 +212,7 @@ final class AppModel {
             KeyRing.shared.add(.notes, id: made.archive.id, key: made.key.recoveryKey)
             // Only the first archive has something to write down.
             let isKnown = KeyRing.shared.state == .open
-            if isKnown, KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
+            if isKnown, KeyRing.shared.isPlain || KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
             phase = .recovery(isKnown ? KeyRing.shared.recoveryKey ?? made.key.recoveryKey : made.key.recoveryKey)
         } catch { phase = .failed("\(error)") }
     }
@@ -205,7 +222,7 @@ final class AppModel {
         guard phase == .ready else { return }
         // On by default, as the setup screen says. The Settings screen turns it off.
         LoginItem.set(true)
-        await check()
+        firstCheck()
     }
 
     func unlock(with recoveryKey: String) async -> String? {
@@ -236,6 +253,22 @@ final class AppModel {
             LatestItem(id: "\($0.id)", kind: .notes, symbol: "note.text", text: $0.title, detail: $0.deleted != nil ? "Deleted in Notes, kept here" : $0.isLocked ? "Locked by Notes" : $0.preview, date: Date(ms: $0.deletedAt ?? $0.modifiedAt ?? 0))
         }
     }
+
+    // MARK: For the search and the summary
+
+    func activity() async -> Activity? {
+        guard phase == .ready, let times = try? await reader?.activity(since: Activity.since()) else { return nil }
+        return Activity(times)
+    }
+
+    func find(_ text: String, limit: Int) async -> [FoundItem] {
+        guard phase == .ready, !lock.isLocked, let hits = try? await reader?.search(text), let memos = try? await reader?.memos(matching: text), !lock.isLocked else { return [] }
+        let plain: (String) -> String = { $0.filter { $0 != "\u{E000}" && $0 != "\u{E001}" } } // the marks around what matched
+        return hits.prefix(limit).map { h in FoundItem(.notes, "\(h.note.id)", symbol: "note.text", title: h.note.title, detail: plain(h.snippet.isEmpty ? h.note.preview : h.snippet), date: Date(ms: h.note.modifiedAt ?? 0), ref: h.note.id) }
+            + memos.prefix(max(2, limit / 2)).map { m in FoundItem(.notes, "memo \(m.id)", symbol: "waveform", title: m.name, detail: "Voice memo, \(Format.length(m.latest.duration))", date: Date(ms: m.recordedAt), ref: m.id, token: "memo") }
+    }
+
+    func reveal(_ item: FoundItem) { if item.token == "memo" { section = .memos } else { reveal(item.kind, item.ref) } }
 
     // MARK: For Insights
 

@@ -19,7 +19,10 @@ final class ShellModel {
     let keys = KeyRing.shared
     let places = BackupPlaces.shared
     let insights = InsightsModel()
-    private(set) var latest: [LatestItem] = []
+    /// The newest thing in each applet, and its last twelve months.
+    private(set) var latest: [ArchiveKind: LatestItem] = [:]
+    private(set) var activity: [ArchiveKind: Activity] = [:]
+    let welcome = WelcomeModel()
     /// What the key sheet is for, while it is open.
     var keySheet: KeySheet.Purpose?
     var isRestoring = false {
@@ -53,7 +56,9 @@ final class ShellModel {
         insights.open = { [weak self] archive, kind, ref in Task { await self?.open(archive, kind, ref) } }
         AppRoutes.openBackups = { [weak self] in self?.show(.backups) }
         lock.whenLocked { [weak self] in
-            self?.latest = []
+            self?.latest = [:]
+            self?.activity = [:]
+            self?.clearSearch()
             self?.insights.forget()
             self?.keySheet = nil
             self?.isRestoring = false
@@ -70,6 +75,7 @@ final class ShellModel {
         if starting == nil {
             starting = Task {
                 await forEach { await $0.start() }
+                SecurityLevel.tidy()
                 // With nothing archived yet there is nothing to guard, and setup should not begin with a password.
                 if !hasArchives { lock.openWithoutAsking() }
                 hasStarted = true
@@ -127,15 +133,115 @@ final class ShellModel {
         if screen == .insights { return await insights.load() }
         if let current { return await current.appeared() }
         for s in ready { await s.readBackups() }
-        if screen == .home { await loadLatest() }
+        if screen == .home { await loadSummaries() }
     }
 
-    func loadLatest() async {
+    func loadSummaries() async {
         guard !lock.isLocked, isWindowOpen else { return }
-        var items: [LatestItem] = []
-        for s in ready { items += await s.latest() }
-        // It may have locked while reading.
-        if !lock.isLocked { latest = Array(items.sorted { $0.date > $1.date }.prefix(6)) }
+        for s in ready {
+            let counts = await s.activity(), newest = await s.latest().max { $0.date < $1.date }
+            // It may have locked while reading.
+            guard !lock.isLocked else { return }
+            (activity[s.kind], latest[s.kind]) = (counts, newest)
+        }
+        if hasInsights { await insights.load() }
+    }
+    var hasInsights: Bool { ready.contains { $0.kind == .messages || $0.kind == .voicemail } }
+
+    // MARK: Search
+
+    var query = "" { didSet { if query != oldValue { search() } } }
+    private(set) var found: [ArchiveKind: [FoundItem]] = [:]
+    private(set) var isSearching = false
+    /// What `found` belongs to.
+    private(set) var searched = ""
+    @ObservationIgnored private var searching: Task<Void, Never>?
+
+    private func search() {
+        searching?.cancel()
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count > 1 else { (found, isSearching, searched) = ([:], false, ""); return }
+        isSearching = true
+        searching = Task {
+            // Wait for a pause in typing.
+            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
+            var fresh: [ArchiveKind: [FoundItem]] = [:]
+            for s in ready {
+                fresh[s.kind] = await s.find(text, limit: 25)
+                if Task.isCancelled || lock.isLocked { return }
+            }
+            (found, isSearching, searched) = (fresh, false, text)
+        }
+    }
+    /// Home shows results instead of the overview.
+    var isInSearch: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 && !ready.isEmpty }
+    func clearSearch() {
+        searching?.cancel()
+        query = ""
+        (found, isSearching, searched) = ([:], false, "")
+    }
+    func open(_ item: FoundItem) async {
+        guard section(item.applet).state == .ready, !lock.isLocked else { return }
+        screen = .archive(item.applet)
+        await appeared()
+        section(item.applet).reveal(item)
+    }
+
+    /// Set to put the cursor into the search field.
+    var wantsSearch = false
+    func startSearch() {
+        guard !lock.isLocked, !ready.isEmpty, !welcome.isOpen else { return }
+        show(.home)
+        wantsSearch = true
+    }
+
+    // MARK: The welcome
+
+    func finishWelcome() {
+        welcome.finish()
+        screen = .home
+        Task { await appeared() }
+    }
+    func askForContacts() { Task { _ = await section(.contacts).allow() } }
+
+    // MARK: The one thing to do
+
+    struct NextStep { let title: String, detail: String, button: String, action: () -> Void }
+    /// The most important thing that is not right. Nil if everything is safe.
+    var nextStep: NextStep? {
+        if let bad = sections.first(where: { switch $0.state { case .failed, .needsKey: true; default: false } }) {
+            return NextStep(title: "\(bad.kind.title) needs you", detail: "It could not be opened.", button: "Open") { [weak self] in self?.show(.archive(bad.kind)) }
+        }
+        if keyProtection == .warning {
+            switch keys.state {
+            case .needsKey: return NextStep(title: "Enter your recovery key", detail: "This Mac's Keychain no longer has it.", button: "Enter Key…") { [weak self] in self?.keySheet = .unlock }
+            case .failed(let text): return NextStep(title: "The key file has a problem", detail: text, button: "Settings") { [weak self] in self?.show(.settings) }
+            default:
+                if keys.savedAt == nil { return NextStep(title: "Save your recovery key", detail: "Without it, nobody can open your archives if this Mac is lost.", button: "Show Key…") { [weak self] in self?.keySheet = .show } }
+                return NextStep(title: "Do you still have your recovery key?", detail: "It has been half a year. Testing it takes a minute.", button: "Test…") { [weak self] in self?.keySheet = .test }
+            }
+        }
+        if let bad = ready.first(where: { $0.checkTrouble != nil }) {
+            return NextStep(title: "\(bad.kind.title) could not be checked", detail: bad.checkTrouble ?? "", button: "Try Again") { [weak self] in Task { await self?.section(bad.kind).check(trigger: "manual") } }
+        }
+        if backupProtection == .warning, !isWorking {
+            if places.places.isEmpty { return NextStep(title: "Choose a place for your backup", detail: "Everything Archiver keeps is only on this Mac.", button: "Choose…") { [weak self] in self?.show(.backups) } }
+            if isOnlyOnThisMac { return NextStep(title: "Your backup is on this Mac too", detail: "Add a drive or iCloud Drive, so it survives if the Mac does not.", button: "Add a Place…") { [weak self] in self?.show(.backups) } }
+            let trouble = ready.compactMap { s in backupTrouble(s).map { "\(s.kind.title): \($0.lowercased())" } }.first ?? ""
+            return NextStep(title: "The backup is not complete", detail: trouble, button: "Open Backup") { [weak self] in self?.show(.backups) }
+        }
+        return nil
+    }
+
+    // MARK: Security
+
+    var security: SecurityLevel { !keys.isPlain ? .full : lock.rule == .never ? .none : .appLock }
+
+    func setSecurity(_ new: SecurityLevel) async -> Bool {
+        guard await SecurityLevel.set(new) else { return false }
+        // Backups that can be reached follow at once. The others do at their next backup.
+        if keys.hasKeys { for p in places.places { let home = BackupLayout.home(in: p.url); if FileManager.default.fileExists(atPath: home.path) { try? await keys.writeCopy(into: home) } } }
+        return true
     }
 
     // MARK: Checking
@@ -192,20 +298,64 @@ final class ShellModel {
         switch keys.state {
         case .empty: .none
         case .needsKey, .failed: .warning
-        case .open: keys.savedAt == nil || keys.isTestDue() ? .warning : .good
+        case .open: !keys.isPlain && (keys.savedAt == nil || keys.isTestDue()) ? .warning : .good
         }
     }
     var isProtected: Bool { ![checkProtection, backupProtection, keyProtection].contains(.warning) }
 
     // MARK: Backups
 
+    /// The sheet belongs to the applet, whose screens have to be up for it.
+    func goBack(_ kind: ArchiveKind) {
+        show(.archive(kind))
+        section(kind).startEarlierRestore()
+    }
+
     var archiveFolders: [URL] { ready.map(\.archiveURL) }
     @ObservationIgnored private var stopping = false
-    func backUp(_ place: UUID) async { stopping = false; for s in ready where !stopping { await s.backUp(place) } }
-    func verify(_ place: UUID) async { stopping = false; for s in ready where !stopping { await s.verifyBackup(place) } }
+    /// How far a backup that was started here is: which applet of how many.
+    private(set) var round: (place: UUID, done: Int, of: Int)?
+    func backUp(_ place: UUID) async { await each(place) { await $0.backUp(place) } }
+    func verify(_ place: UUID) async { await each(place) { await $0.verifyBackup(place) } }
+    private func each(_ place: UUID, _ body: (any ArchiveSection) async -> Void) async {
+        guard round == nil else { return }
+        stopping = false
+        let all = ready
+        defer { round = nil }
+        for (n, s) in all.enumerated() where !stopping { round = (place, n, all.count); await body(s) }
+    }
+
+    /// The one backup in a place, as a whole.
+    struct PlaceStatus { var last: Date?, isComplete = false, progress: Double?, isVerifying = false, trouble: String?, size: Int64 = 0, uploading = 0, verified: Date? }
+    func status(of place: BackupPlace) -> PlaceStatus {
+        let all = ready.compactMap { s in s.backupStatus(place.id).map { (s, $0) } }
+        var out = PlaceStatus()
+        guard !all.isEmpty else { return out }
+        out.isComplete = all.allSatisfy { $0.1.lastSuccess != nil }
+        // As old as its oldest part.
+        out.last = out.isComplete ? all.compactMap { $0.1.lastSuccess }.min() : nil
+        out.verified = all.contains { $0.1.verifiedAt == nil } ? nil : all.compactMap { $0.1.verifiedAt }.min()
+        out.trouble = all.first { $0.1.problem != nil }.map { "\($0.0.kind.title): \($0.1.problem!)" }
+        out.size = all.reduce(0) { $0 + $1.1.size }
+        out.uploading = all.reduce(0) { $0 + $1.1.waitingForUpload }
+        if let running = all.first(where: { $0.1.progress != nil }) {
+            out.isVerifying = running.1.isVerifying
+            let part = min(running.1.progress ?? 0, 1)
+            out.progress = round.map { $0.place == place.id ? (Double($0.done) + part) / Double($0.of) : part } ?? part
+        } else if round?.place == place.id { out.progress = Double(round!.done) / Double(round!.of) }
+        return out
+    }
     func isWorking(_ place: UUID) -> Bool { ready.contains { $0.backupStatus(place)?.progress != nil } }
     /// Stops what runs and what waits for its turn.
     func cancelBackups() { stopping = true; sections.forEach { $0.cancelBackup() } }
+    /// Why an applet that was set up does not open.
+    func trouble(_ kind: ArchiveKind) -> String? {
+        switch section(kind).state {
+        case .failed(let text): text
+        case .needsKey: "Needs its recovery key."
+        default: nil
+        }
+    }
     var isWorking: Bool { places.places.contains { isWorking($0.id) } }
     var missing: [any ArchiveSection] { sections.filter { if case .setup = $0.state { true } else { false } } }
 

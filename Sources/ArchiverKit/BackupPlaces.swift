@@ -88,6 +88,39 @@ public final class BackupPlaces {
     public func set(_ schedule: BackupPlace.Schedule, for id: UUID) { if let i = places.firstIndex(where: { $0.id == id }) { places[i].schedule = schedule } }
 }
 
+/// Everything Archiver backs up to a place is in one folder there: "Archiver Backup".
+public enum BackupLayout {
+    public static let name = "Archiver Backup"
+    public static func home(in place: URL) -> URL { place.appendingPathComponent(name) }
+
+    /// Where backups may be, given what someone chose: the place, or the folder itself. The first versions had no folder of their own.
+    public static func folders(in chosen: URL) -> [URL] { [home(in: chosen), chosen].filter { FileManager.default.fileExists(atPath: $0.path) } }
+
+    public static func prepare(in place: URL) throws -> URL {
+        let home = home(in: place)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let note = home.appendingPathComponent("Read Me.txt")
+        if !FileManager.default.fileExists(atPath: note.path) {
+            try? Data("""
+                This is the backup of Archiver: messages, voicemail, contacts and notes.
+
+                Keep the whole folder together. To bring everything back, install Archiver on a Mac,
+                choose "Restore from a backup" and pick this folder.
+
+                https://github.com/AxialForge/archiver
+
+                """.utf8).write(to: note)
+        }
+        return home
+    }
+
+    /// A backup from before the folder existed moves into it. One rename, and never over another.
+    public static func bringIn(_ old: URL, to home: URL) {
+        let new = home.appendingPathComponent(old.lastPathComponent)
+        if !FileManager.default.fileExists(atPath: new.path) { try? FileManager.default.moveItem(at: old, to: new) }
+    }
+}
+
 /// Tells this Mac's restore points from another one's. Not a serial number, and it means nothing elsewhere.
 @MainActor public enum MacID {
     public nonisolated static let current: String = {

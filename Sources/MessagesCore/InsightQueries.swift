@@ -19,4 +19,7 @@ extension Archive {
         }
         return f
     }
+
+    /// When things happened, for the summary on the home screen.
+    public func activity(since: Int64) throws -> [Int64] { try db.rows("SELECT sent_at FROM message WHERE sent_at >= ? AND item_type = 0 AND react_type NOT BETWEEN 2000 AND 3999", [.int(since)]) { $0.int(0) } }
 }

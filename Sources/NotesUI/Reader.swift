@@ -13,6 +13,8 @@ actor ArchiveReader {
 
     init(_ archive: Archive) { (self.archive, archiveID) = (archive, archive.id) }
 
+    func activity(since: Int64) throws -> [Int64] { try archive.activity(since: since) }
+    func memos(matching text: String) throws -> [Archive.Memo] { try archive.memos(matching: text) }
     func notes(mentioning name: String) throws -> [Archive.NoteHit] { try archive.notes(mentioning: name) }
     func library() throws -> Library { Library(notes: try archive.notes(), memos: try archive.memos(), runs: try archive.runs(limit: 8)) }
     func status() throws -> (Archive.Status, Archive.Run?) { (try archive.status(), try archive.lastRun()) }

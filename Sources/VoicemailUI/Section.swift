@@ -54,7 +54,7 @@ extension AppModel: ArchiveSection {
 
     /// Newest first. A drive can hold backups of several Macs.
     private nonisolated static func backups(in place: URL) -> [(set: BackupSet, date: Date)] {
-        BackupSet.all(in: place).compactMap { s in s.snapshots().first.map { (s, $0.createdAt) } }.sorted { $0.date > $1.date }
+        BackupLayout.folders(in: place).flatMap(BackupSet.all).compactMap { s in s.snapshots().first.map { (s, $0.createdAt) } }.sorted { $0.date > $1.date }
     }
     func newestBackup(in place: URL) async -> Date? { await Task.detached { Self.backups(in: place).first?.date }.value }
 

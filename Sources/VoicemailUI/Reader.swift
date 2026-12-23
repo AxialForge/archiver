@@ -11,6 +11,7 @@ actor ArchiveReader {
     /// Recordings read back and found whole since the app started.
     private var known = Set<String>()
 
+    func activity(since: Int64) throws -> [Int64] { try archive.activity(since: since) }
     func insightFeed(names: NameBook) throws -> InsightFeed {
         var f = try archive.insightFeed()
         for a in f.addresses { if let name = names.name(for: a), let card = names.card(for: a) { f.names[a] = .init(name: name, card: card, isCompany: names.isCompany(a), owners: names.owners(of: a)) } }

@@ -107,10 +107,14 @@ public final class ArchiveLock {
 
     // MARK: The setting
 
-    /// For the switch in Settings. Turning it back on starts with the default.
-    public var isRequired: Bool {
-        get { rule != .never }
-        set { chosenRule = newValue ? .fiveMinutes : .never }
+    /// Without asking. For `SecurityLevel`, which asks by itself. Returns false if it could not be saved.
+    func set(_ new: LockRule) -> Bool {
+        guard new != rule else { return true }
+        guard LockSetting.save(new) else { return false }
+        rule = new
+        noteUse()
+        watchIdleTime()
+        return true
     }
 
     /// For the picker in Settings. A looser choice takes effect once the owner confirms it.

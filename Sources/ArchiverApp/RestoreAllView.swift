@@ -18,7 +18,9 @@ final class RestoreAllModel {
     private(set) var hasLooked = false
     var key = ""
     var isFinished: Bool { !found.isEmpty && found.allSatisfy { $0.state.isDone } }
-    var canStart: Bool { !isRunning && !key.isEmpty && found.contains { !$0.state.isDone } }
+    /// Its keys lie openly next to it.
+    private(set) var isOpen = false
+    var canStart: Bool { !isRunning && (isOpen || !key.isEmpty) && found.contains { !$0.state.isDone } }
 
     @ObservationIgnored private unowned let shell: ShellModel
     init(shell: ShellModel) { self.shell = shell }
@@ -27,6 +29,7 @@ final class RestoreAllModel {
     func look(in url: URL) async {
         (place, found, hasLooked) = (url, [], false)
         for s in shell.missing { if let date = await s.newestBackup(in: url) { found.append(Found(kind: s.kind, date: date)) } }
+        isOpen = KeyRing.isOpen(BackupLayout.folders(in: url))
         hasLooked = true
     }
 
@@ -95,7 +98,8 @@ struct RestoreAllView: View {
                 }
             }
             .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
-            if !restore.isFinished {
+            if !restore.isFinished, restore.isOpen { Text("This backup is not encrypted, so it needs no recovery key.").foregroundStyle(.secondary) }
+            if !restore.isFinished, !restore.isOpen {
                 KeyField(text: $restore.key).disabled(restore.isRunning)
             }
         }

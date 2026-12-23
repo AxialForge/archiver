@@ -85,6 +85,7 @@ actor ArchiveReader {
     init(_ archive: Archive) { self.archive = archive }
     nonisolated var archiveID: String { archive.id }
 
+    func activity(since: Int64) throws -> [Int64] { try archive.activity(since: since) }
     func insightFeed(names: NameBook) throws -> InsightFeed {
         var f = try archive.insightFeed()
         for a in f.addresses { if let name = names.name(for: a), let card = names.card(for: a) { f.names[a] = .init(name: name, card: card, isCompany: names.isCompany(a), owners: names.owners(of: a)) } }

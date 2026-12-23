@@ -13,7 +13,6 @@ struct MainView: View {
             case .home: HomeView()
             case .contacts, .deleted: PeopleView()
             case .recent: RecentView()
-            case .backup: BackupView()
             case .settings: SettingsView()
             }
         }
@@ -51,7 +50,6 @@ struct SidebarView: View {
             }
             .collapsible(false)
             Section("Archive") {
-                SidebarRow(section: .backup).tag(AppModel.Section.backup)
                 SidebarRow(section: .settings).tag(AppModel.Section.settings)
             }
             .collapsible(false)

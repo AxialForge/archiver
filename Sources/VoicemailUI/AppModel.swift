@@ -10,13 +10,12 @@ import VoicemailCore
 final class AppModel {
     enum Phase: Equatable { case starting, setup, recovery(String), needsKey, failed(String), ready }
     enum Section: Hashable, Identifiable {
-        case home, list(Scope), backup, settings
+        case home, list(Scope), settings
         var id: Self { self }
         var name: String {
             switch self {
             case .home: "Overview"
             case .list(let s): s.rawValue
-            case .backup: "Backup"
             case .settings: "Settings"
             }
         }
@@ -24,7 +23,6 @@ final class AppModel {
             switch self {
             case .home: "house"
             case .list(let s): s.symbol
-            case .backup: "externaldrive.badge.timemachine"
             case .settings: "gearshape"
             }
         }
@@ -106,6 +104,7 @@ final class AppModel {
     /// Safe to call from anywhere, any number of times.
     func start() async {
         if starting == nil {
+            settle()
             starting = Task {
                 if place.isRemembered, Archive.exists(at: folder) { await open() }
                 else if place.isRemembered { phase = .failed("There is no archive in \(folder.path). If it is on another drive, attach that drive. Archiver keeps trying.") }
@@ -113,6 +112,12 @@ final class AppModel {
             }
         }
         await starting?.value
+    }
+
+    /// The archive belongs in Archiver's own folder.
+    private func settle() {
+        place.settle()
+        if place.isRemembered { folder = place.folder }
     }
 
     @ObservationIgnored private var isHeld = false
@@ -124,6 +129,13 @@ final class AppModel {
         if Archive.exists(at: folder) { await open() }
     }
 
+    /// If the keys lie openly, a Keychain without this one is no reason to ask. False if there was nothing to mend.
+    private func mendKey() -> Bool {
+        let info = (try? Data(contentsOf: folder.appendingPathComponent("archive.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard let id = info?["id"] as? String, let own = KeyRing.shared.plainKey(for: id), let key = try? MasterKey(recoveryKey: own) else { return false }
+        return (try? options.keyStore(id).save(key)) != nil
+    }
+
     private func open() async {
         do {
             let folder = folder, options = options
@@ -133,7 +145,7 @@ final class AppModel {
             followPlaces()
             await refreshStatus()
             if isWindowOpen { await windowOpened() }
-        } catch ArchiveError.keyMissing { phase = .needsKey } catch ArchiveError.keychain(let code) {
+        } catch ArchiveError.keyMissing { if mendKey() { await open() } else { phase = .needsKey } } catch ArchiveError.keychain(let code) {
             isHeld = true // asking again every half minute would be a flood of password questions
             phase = .failed("macOS did not hand over the key to this archive (\(code)). Try again, and choose Always Allow when macOS asks.")
         } catch { phase = .failed("\(error)") }
@@ -219,22 +231,26 @@ final class AppModel {
         return try? options.keyStore(id).load()?.recoveryKey
     }
 
-    func choose(folder new: URL) -> String? {
-        let path = new.resolvingSymlinksInPath().path
-        let isLocal = (try? new.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? true
-        if !isLocal || path.contains("/Library/Mobile Documents") || path.contains("/Library/CloudStorage") {
-            return "Choose a folder on this Mac or an attached drive. Shared and cloud folders are for backups only."
-        }
-        folder = Archive.exists(at: new) ? new : new.appendingPathComponent("Voicemail Archive")
+    /// Makes a new archive, or opens the one already in the chosen folder.
+    /// The first one can take long. Nobody has to wait for it.
+    private func firstCheck() { Task { await check() } }
+
+    func setUp() async -> String? {
+        guard phase == .setup else { return nil }
+        guard isAllowed else { return "Archiver may not read this yet." }
+        await createArchive()
+        if case .failed(let text) = phase { return text }
         return nil
     }
+    var isAllowed: Bool { sourceState() != .noAccess }
+    func allow() async { NSWorkspace.shared.open(MacAccess.fullDiskSettings) }
+    func startEarlierRestore() { if phase == .ready { startRestore() } }
 
-    /// Makes a new archive, or opens the one already in the chosen folder.
     func createArchive() async {
         if Archive.exists(at: folder) {
             takeOver()
             await open()
-            return await check()
+            return firstCheck()
         }
         do {
             let made = try Archive.create(at: folder, keyStore: options.keyStore)
@@ -242,7 +258,7 @@ final class AppModel {
             KeyRing.shared.add(.voicemail, id: made.archive.id, key: made.key.recoveryKey)
             // Only the first archive has something to write down.
             let isKnown = KeyRing.shared.state == .open
-            if isKnown, KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
+            if isKnown, KeyRing.shared.isPlain || KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
             phase = .recovery(isKnown ? KeyRing.shared.recoveryKey ?? made.key.recoveryKey : made.key.recoveryKey)
         } catch { phase = .failed("\(error)") }
     }
@@ -252,7 +268,7 @@ final class AppModel {
         guard phase == .ready else { return }
         // On by default, as the setup screen says. The Settings screen turns it off.
         LoginItem.set(true)
-        await check()
+        firstCheck()
     }
 
     func unlock(with recoveryKey: String) async -> String? {
@@ -277,6 +293,27 @@ final class AppModel {
             LatestItem(id: "\($0.id)", kind: .voicemail, symbol: "recordingtape", text: caller($0), detail: $0.transcript ?? "Voicemail, \(Format.length($0.duration))", date: Date(ms: $0.receivedAt))
         }
     }
+
+    // MARK: For the search and the summary
+
+    func activity() async -> Activity? {
+        guard phase == .ready, let times = try? await reader?.activity(since: Activity.since()) else { return nil }
+        return Activity(times)
+    }
+
+    func find(_ text: String, limit: Int) async -> [FoundItem] {
+        guard phase == .ready, !lock.isLocked, let library = try? await reader?.library() else { return [] }
+        await needNames()
+        let words = text.split(separator: " ").map(String.init), digits = text.contains(where: \.isLetter) ? "" : text.filter(\.isNumber)
+        guard !lock.isLocked, !words.isEmpty else { return [] }
+        return library.voicemails.filter { v in
+            if digits.count > 2, v.caller?.filter(\.isNumber).contains(digits) == true { return true }
+            let all = [caller(v), v.caller ?? "", v.words ?? ""].joined(separator: " ")
+            return words.allSatisfy { all.localizedStandardContains($0) }
+        }.prefix(limit).map { FoundItem(.voicemail, "\($0.id)", symbol: "recordingtape", title: caller($0), detail: $0.words ?? "Voicemail, \(Format.length($0.duration))", date: Date(ms: $0.receivedAt), kind: .voicemail, ref: $0.id) }
+    }
+
+    func reveal(_ item: FoundItem) { reveal(item.kind, item.ref) }
 
     // MARK: For Insights
 

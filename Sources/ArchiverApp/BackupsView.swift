@@ -2,68 +2,82 @@ import AppKit
 import ArchiverKit
 import SwiftUI
 
-/// Every place, and how each archive's backup there is doing.
+/// One backup of everything, in one or more places.
 struct BackupsView: View {
     @Environment(ShellModel.self) private var model
     @State private var problem: String?
 
     var body: some View {
-        Form {
-            if let problem { Text(problem).foregroundStyle(.orange) }
-            if model.places.places.isEmpty {
-                Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let problem { Text(problem).foregroundStyle(.orange) }
+                if model.places.places.isEmpty {
                     ContentUnavailableView {
-                        Label("No backups yet", systemImage: "externaldrive.badge.plus")
+                        Label("No backup yet", systemImage: "externaldrive.badge.plus")
                     } description: {
-                        Text("Choose a place once, and every archive is backed up there by itself. All of it is encrypted, and your recovery key opens it.")
-                    } actions: { AddMenu(problem: $problem).menuStyle(.button).buttonStyle(.borderedProminent).fixedSize() }
-                    .frame(maxWidth: .infinity)
+                        Text("Choose a place once. Everything Archiver keeps goes there by itself, in one folder.")
+                    } actions: { AddPlaceMenu(problem: $problem, asButtons: true) }
+                    .frame(maxWidth: .infinity, minHeight: 300)
                 }
-            } else if model.places.places.count == 1 || model.isOnlyOnThisMac {
-                Section {
-                    Label(model.isOnlyOnThisMac ? "Your backups are on this Mac, together with the archives. Add a drive or iCloud Drive, so they survive if the Mac does not."
-                          : "Add a second place, such as iCloud Drive next to a drive at home. Then no single accident can take both.", systemImage: model.isOnlyOnThisMac ? "exclamationmark.triangle" : "lightbulb")
-                        .foregroundStyle(model.isOnlyOnThisMac ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                }
-            }
-            ForEach(model.places.places) { PlaceSection(place: $0) }
-            if !model.places.places.isEmpty {
-                Section {} footer: {
-                    Text("Each archive keeps 7 daily, 4 weekly and 12 monthly restore points. Every new file is read back right after it is copied, and once a week a whole drive is read again. Cloud drives are only read again when you click Verify, because that downloads everything. To go back to an earlier restore point, open the archive and choose Backup.")
-                        .foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(model.places.places) { PlaceCard(place: $0) }
+                if !model.places.places.isEmpty {
+                    if model.isOnlyOnThisMac { Hint(symbol: "exclamationmark.triangle", text: "This backup is on the same Mac as the archives. Add a drive or iCloud Drive, so it survives if the Mac does not.", isWarning: true) }
+                    else if model.places.places.count == 1 { Hint(symbol: "lightbulb", text: "A second place, such as iCloud Drive next to a drive at home, means no single accident can take both.", isWarning: false) }
+                    EarlierCard()
+                    Text(model.security == .full ? "Sealed with your recovery key. " : "Not encrypted, because your security level is \(model.security.title.lowercased()). ")
+                        .foregroundStyle(.secondary) + Text("Keeps 7 daily, 4 weekly and 12 monthly restore points. New files are read back as they are copied, and a drive is read completely once a week. For iCloud Drive that happens when you click Check, because it downloads everything.").foregroundStyle(.secondary)
                 }
             }
+            .padding(28).frame(maxWidth: 760, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .formStyle(.grouped).frame(maxWidth: 820).frame(maxWidth: .infinity)
-        .navigationTitle("Backups").navigationSubtitle(model.newestBackup.map { "Last one \($0.date.formatted(.relative(presentation: .named)))" } ?? "")
+        .navigationTitle("Backup").navigationSubtitle("")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("Restore…", systemImage: "clock.arrow.circlepath") { model.isRestoring = true }.help("Bring archives back from a backup")
-                AddMenu(problem: $problem)
+                if !model.missing.isEmpty { Button("Restore…", systemImage: "clock.arrow.circlepath") { model.isRestoring = true }.help("Bring back applets that are not on this Mac") }
+                AddPlaceMenu(problem: $problem)
             }
         }
         .task { for s in model.ready { await s.readBackups() } }
     }
 }
 
-private struct AddMenu: View {
+private struct Hint: View {
+    let symbol: String, text: String, isWarning: Bool
+    var body: some View { Label(text, systemImage: symbol).foregroundStyle(isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary)).fixedSize(horizontal: false, vertical: true) }
+}
+
+struct AddPlaceMenu: View {
     @Binding var problem: String?
+    /// Where there is room and nothing else to look at.
+    var asButtons = false
     @Environment(ShellModel.self) private var model
 
     var body: some View {
-        Menu("Add a Place", systemImage: "plus") {
-            Button("Drive, Network Share or Folder…") {
-                let panel = NSOpenPanel()
-                (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories, panel.prompt) = (true, false, true, "Back Up Here")
-                if let folder = StartOptions.current.exportFolder { panel.directoryURL = URL(fileURLWithPath: folder) }
-                if panel.runModal() == .OK, let url = panel.url { add(url) }
+        if asButtons {
+            HStack(spacing: 12) {
+                Button("Choose a Drive or Folder…", systemImage: "externaldrive", action: choose)
+                if let cloud = BackupPlaces.iCloudDrive { Button("Use iCloud Drive", systemImage: "icloud") { add(cloud) } }
             }
-            if let cloud = BackupPlaces.iCloudDrive { Button("iCloud Drive") { add(cloud) } }
+            .controlSize(.extraLarge)
+        } else {
+            Menu("Add a Place", systemImage: "plus") {
+                Button("Drive, Network Share or Folder…", action: choose)
+                if let cloud = BackupPlaces.iCloudDrive { Button("iCloud Drive") { add(cloud) } }
+            }
+            .help("Add a place for the backup")
         }
-        .help("Add a place for backups")
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories, panel.prompt) = (true, false, true, "Back Up Here")
+        if let folder = StartOptions.current.exportFolder { panel.directoryURL = URL(fileURLWithPath: folder) }
+        if panel.runModal() == .OK, let url = panel.url { add(url) }
     }
 
     private func add(_ url: URL) {
+        // Someone who picks an earlier backup's own folder means the place it is in.
+        let url = url.lastPathComponent == BackupLayout.name ? url.deletingLastPathComponent() : url
         switch model.places.add(url, archives: model.archiveFolders) {
         case .failure(let refusal): problem = refusal.text
         case .success(let place):
@@ -74,68 +88,94 @@ private struct AddMenu: View {
     }
 }
 
-private struct PlaceSection: View {
+struct PlaceCard: View {
     let place: BackupPlace
     @Environment(ShellModel.self) private var model
     @State private var isRemoving = false
+    @State private var showsParts = false
 
     var body: some View {
-        let isHere = place.isReachable, isWorking = model.isWorking(place.id)
-        Section {
-            ForEach(model.ready, id: \.kind) { s in if let status = s.backupStatus(place.id) { StatusRow(kind: s.kind, status: status) } }
-            Picker("Schedule", selection: Binding(get: { place.schedule }, set: { model.places.set($0, for: place.id) })) { ForEach(BackupPlace.Schedule.allCases) { Text($0.name).tag($0) } }
-            LabeledContent("Location") { Text(place.url.path).textSelection(.enabled).lineLimit(1).truncationMode(.middle) }
-            HStack {
-                if isWorking { Button("Stop") { model.cancelBackups() } } else {
-                    Button("Back Up Now") { Task { await model.backUp(place.id) } }.buttonStyle(.borderedProminent).disabled(!isHere || model.ready.isEmpty)
-                    Button("Verify") { Task { await model.verify(place.id) } }.disabled(!isHere || model.ready.isEmpty).help("Reads every backup here completely, to prove it can be restored")
+        let isHere = place.isReachable, s = model.status(of: place)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                Image(systemName: place.isCloud ? "icloud.fill" : place.isOnThisMac ? "internaldrive.fill" : "externaldrive.fill").font(.system(size: 26)).foregroundStyle(.secondary).frame(width: 40).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(place.name).font(.title3.bold())
+                    Text(headline(s, isHere)).foregroundStyle(s.trouble == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
                 Spacer()
-                Button("Show in Finder") { NSWorkspace.shared.open(place.url) }.disabled(!isHere)
-                Button("Remove…", role: .destructive) { isRemoving = true }.disabled(isWorking)
+                if s.progress == nil, s.last != nil, s.trouble == nil { Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.green).accessibilityLabel("Good") }
             }
-        } header: {
-            HStack(spacing: 6) {
-                Image(systemName: place.isCloud ? "icloud" : place.isOnThisMac ? "internaldrive" : "externaldrive").accessibilityHidden(true)
-                Text(place.name)
-                if !isHere { Text("Not connected").font(.caption).foregroundStyle(.secondary) }
+            if let p = s.progress { ProgressView(value: min(p, 1)) }
+            HStack {
+                if s.progress != nil { Button("Stop") { model.cancelBackups() } } else {
+                    Button("Back Up Now") { Task { await model.backUp(place.id) } }.buttonStyle(.borderedProminent).disabled(!isHere || model.ready.isEmpty || model.round != nil)
+                    Button("Check") { Task { await model.verify(place.id) } }.disabled(!isHere || s.last == nil || model.round != nil).help("Reads the whole backup, to prove it can be restored")
+                }
+                Picker("Schedule", selection: Binding(get: { place.schedule }, set: { model.places.set($0, for: place.id) })) { ForEach(BackupPlace.Schedule.allCases) { Text($0.name).tag($0) } }.labelsHidden().fixedSize()
+                Spacer()
+                Menu {
+                    Button("Show in Finder") { NSWorkspace.shared.open(FileManager.default.fileExists(atPath: BackupLayout.home(in: place.url).path) ? BackupLayout.home(in: place.url) : place.url) }.disabled(!isHere)
+                    Button(showsParts ? "Hide Details" : "Show Details") { showsParts.toggle() }
+                    Divider()
+                    Button("Remove…", role: .destructive) { isRemoving = true }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
+            }
+            if showsParts || s.trouble != nil {
+                Divider()
+                ForEach(model.ready, id: \.kind) { a in if let b = a.backupStatus(place.id) { Part(kind: a.kind, status: b) } }
+                Text(place.url.path).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
         }
+        .padding(18).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14))
         .confirmationDialog("Stop backing up to \(place.name)?", isPresented: $isRemoving) {
             Button("Stop Backing Up", role: .destructive) { model.places.remove(place.id) }
-        } message: { Text("The backups already there are not deleted.") }
+        } message: { Text("The backup that is already there is not deleted.") }
+    }
+
+    private func headline(_ s: ShellModel.PlaceStatus, _ isHere: Bool) -> String {
+        if s.progress != nil { return s.isVerifying ? "Checking the backup…" : "Backing up everything…" }
+        if let trouble = s.trouble { return trouble }
+        var parts: [String] = []
+        if let last = s.last { parts.append("Everything backed up \(Words.moment(last))") }
+        else if model.ready.isEmpty { parts.append("Waiting for your first applet") }
+        else { parts.append(MacPower.isOnBattery ? "Waiting for this Mac to be on power, or click Back Up Now" : "Not everything is backed up here yet") }
+        if s.size > 0 { parts.append(s.size.formatted(.byteCount(style: .file))) }
+        if s.uploading > 0 { parts.append("\(s.uploading) files still uploading") }
+        if !isHere { parts.append("not connected") }
+        return parts.joined(separator: ", ")
     }
 }
 
-private struct StatusRow: View {
+private struct Part: View {
     let kind: ArchiveKind, status: BackupStatus
-
     var body: some View {
-        LabeledContent {
-            if let progress = status.progress {
-                ProgressView(value: min(progress, 1)).frame(width: 160)
-            } else {
-                Image(systemName: symbol.0).foregroundStyle(symbol.1).accessibilityLabel(symbol.2)
-            }
-        } label: {
-            Label { Text(kind.title) } icon: { Image(systemName: kind.symbol).foregroundStyle(kind.tint) }
-            Text(detail).textSelection(.enabled)
+        HStack(spacing: 10) {
+            AppletIcon(kind: kind, size: 24)
+            Text(kind.title)
+            Spacer()
+            Text(status.problem != nil ? "Needs attention" : status.lastSuccess.map { "Backed up \(Words.moment($0))" + (status.verifiedAt.map { ", checked \(Words.moment($0))" } ?? "") } ?? "Not yet").foregroundStyle(status.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
         }
+        .font(.callout)
     }
+}
 
-    private var symbol: (String, Color, String) {
-        if status.problem != nil || status.isLate { return ("exclamationmark.triangle.fill", .orange, "Needs attention") }
-        return status.lastSuccess == nil ? ("clock", .secondary, "Waiting") : ("checkmark.circle.fill", .green, "Backed up")
-    }
-
-    private var detail: String {
-        if status.progress != nil { return status.isVerifying ? "Reading everything back…" : "Backing up…" }
-        if let problem = status.problem { return problem }
-        guard let last = status.lastSuccess else { return MacPower.isOnBattery ? "Waiting for this Mac to be on power, or click Back Up Now" : "Not backed up here yet" }
-        var parts = ["Backed up \(last.formatted(date: .abbreviated, time: .shortened))"]
-        if let v = status.verifiedAt { parts.append("read back \(v.formatted(date: .abbreviated, time: .omitted))") }
-        if status.size > 0 { parts.append(status.size.formatted(.byteCount(style: .file))) }
-        if status.waitingForUpload > 0 { parts.append("\(status.waitingForUpload) files still uploading") }
-        return parts.joined(separator: ", ")
+/// Going back is for one applet at a time: an old state of all of them is hardly ever wanted.
+private struct EarlierCard: View {
+    @Environment(ShellModel.self) private var model
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "clock.arrow.circlepath").font(.title2).foregroundStyle(.secondary).frame(width: 40).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Go back to an earlier day").fontWeight(.semibold)
+                Text("Brings back one applet as it was. The current one is kept.").foregroundStyle(.secondary)
+            }
+            Spacer()
+            ForEach(model.ready, id: \.kind) { s in
+                Button { model.goBack(s.kind) } label: { AppletIcon(kind: s.kind, size: 30) }.buttonStyle(.plain).help("Go back in \(s.kind.title)").accessibilityLabel("Go back in \(s.kind.title)")
+            }
+        }
+        .padding(18).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14))
     }
 }

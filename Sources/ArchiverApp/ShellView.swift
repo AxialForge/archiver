@@ -10,13 +10,13 @@ struct ShellView: View {
         ZStack {
             // The content is taken away, not covered.
             if !model.hasStarted { ProgressView() } else if model.lock.isLocked { LockView() } else {
-                switch model.screen {
+                if model.welcome.isOpen { WelcomeView() } else { switch model.screen {
                 case .home: HomeView()
                 case .settings: AppSettingsView().toolbar { HomeButton() }
                 case .insights: InsightsView(model.insights).toolbar { HomeButton() }
                 case .backups: BackupsView().toolbar { HomeButton() }
                 case .archive(let kind): model.section(kind).screens.navigationTitle(kind.title).toolbar { HomeButton() }.id(kind)
-                }
+                } }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -29,7 +29,7 @@ private struct HomeButton: ToolbarContent {
     @Environment(ShellModel.self) private var model
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button { model.show(.home) } label: { Label("Home", systemImage: "square.grid.2x2") }.help("Back to all archives")
+            Button { model.show(.home) } label: { Label(model.isInSearch ? "Back to Search" : "Home", systemImage: model.isInSearch ? "chevron.left" : "square.grid.2x2") }.help(model.isInSearch ? "Back to what you searched for" : "Back to Home")
         }
     }
 }

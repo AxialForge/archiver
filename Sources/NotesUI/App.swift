@@ -35,7 +35,6 @@ struct MainView: View {
             case .home: HomeView()
             case .notes: NotesView()
             case .memos: MemosView()
-            case .backup: BackupView()
             case .settings: SettingsView()
             }
         }

@@ -33,7 +33,6 @@ struct MainView: View {
         } detail: {
             switch model.section {
             case .list(let scope): VoicemailsView(scope: scope)
-            case .backup: BackupView()
             case .settings: SettingsView()
             case .home, nil: HomeView()
             }
@@ -75,7 +74,7 @@ struct SidebarView: View {
         List(selection: $model.section) {
             row(.home)
             Section("Voicemails") { ForEach(AppModel.Scope.allCases) { s in row(.list(s), count: model.voicemails.count(where: s.includes)) } }.collapsible(false)
-            Section("Archive") { row(.backup); row(.settings) }.collapsible(false)
+            Section("Archive") { row(.settings) }.collapsible(false)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { CheckStatusView() }
     }

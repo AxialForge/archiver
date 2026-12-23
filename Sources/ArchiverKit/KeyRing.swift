@@ -7,7 +7,7 @@ import Security
 @MainActor @Observable
 public final class KeyRing {
     public static let shared = KeyRing(vault: StartOptions.current.demo.map { FileVault(url: $0.appendingPathComponent("recovery.key")) } ?? KeychainVault(),
-                                       folder: StartOptions.current.demo ?? URL.applicationSupportDirectory.appendingPathComponent("Archiver"),
+                                       folder: StartOptions.current.demo ?? StartOptions.support,
                                        defaults: StartOptions.current.defaults("app"))
 
     public enum State: Equatable {
@@ -19,6 +19,8 @@ public final class KeyRing {
         case failed(String)
     }
     public private(set) var state = State.empty
+    /// The keys lie openly in the file: no recovery key is needed, and none protects anything.
+    public private(set) var isPlain = false { didSet { defaults.set(isPlain, forKey: "keysAreOpen") } }
     /// When the owner said they saved it, and when they last proved it by typing it in.
     public private(set) var savedAt: Date? { didSet { defaults.set(savedAt, forKey: "recoveryKeySavedAt") } }
     public private(set) var testedAt: Date? { didSet { defaults.set(testedAt, forKey: "recoveryKeyTestedAt") } }
@@ -35,6 +37,7 @@ public final class KeyRing {
         (self.vault, self.folder, self.defaults) = (vault, folder, defaults)
         savedAt = defaults.object(forKey: "recoveryKeySavedAt") as? Date
         testedAt = defaults.object(forKey: "recoveryKeyTestedAt") as? Date
+        isPlain = defaults.bool(forKey: "keysAreOpen")
         load()
     }
 
@@ -42,6 +45,13 @@ public final class KeyRing {
         do {
             let found = KeyFile.read(local)
             guard found != nil || !FileManager.default.fileExists(atPath: local.path) else { state = .failed("The key file in \(folder.path) is damaged."); return }
+            if let found, let open = found.plain {
+                (file, state, isPlain) = (found, .open, true)
+                keys.merge(open) { new, _ in new }
+                key = try? vault.load() // from before, if there was one
+                return
+            }
+            if found != nil { isPlain = false }
             guard let saved = try vault.load() else { state = found == nil ? .empty : .needsKey; return }
             guard let found else { key = saved; state = .open; return } // the archives add themselves again
             guard let opened = found.open(with: saved) else { state = .needsKey; return }
@@ -66,6 +76,13 @@ public final class KeyRing {
         if case .failed = state { return }
         guard state != .needsKey else { return }
         do {
+            if isPlain {
+                let made = KeyFile(plain: keys, id: file?.id ?? UUID().uuidString)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try made.write(to: local)
+                (file, state) = (made, .open)
+                return
+            }
             if key == nil {
                 let new = RecoveryKey()
                 try vault.save(new)
@@ -80,6 +97,33 @@ public final class KeyRing {
         } catch { state = .failed("The key file could not be written to \(folder.path).") }
     }
 
+    // MARK: Open or sealed
+
+    /// Returns false if it could not be done, and then nothing has changed. Ask the owner before opening the keys.
+    public func setPlain(_ on: Bool) -> Bool {
+        guard on != isPlain else { return true }
+        // Before the first archive there is only the choice to note.
+        if state == .empty, keys.isEmpty { isPlain = on; return true }
+        guard state == .open else { return false }
+        let before = isPlain
+        isPlain = on
+        save()
+        guard state == .open, file?.isPlain == on else { isPlain = before; load(); return false }
+        return true
+    }
+
+    /// Some archive or backup depends on them.
+    public var hasKeys: Bool { !keys.isEmpty }
+
+    /// Makes the recovery key before there is an archive, so that it can be saved first.
+    public func prepare() { if !isPlain, key == nil, state == .empty { save() } }
+
+    /// An archive's own key, if it lies openly. Mends a Keychain that has lost it.
+    public func plainKey(for id: String) -> String? { isPlain ? keys[id]?.key : nil }
+
+    /// Whether a backup in one of these folders opens without a recovery key.
+    public static func isOpen(_ folders: [URL]) -> Bool { folders.contains { KeyFile.all(in: $0).contains(where: \.isPlain) } }
+
     // MARK: The owner's copy
 
     public func markSaved() { savedAt = Date() }
@@ -92,7 +136,7 @@ public final class KeyRing {
     }
 
     /// Half a year without typing it in is long enough to have lost it.
-    public func isTestDue(_ now: Date = Date()) -> Bool { state == .open && savedAt != nil && now.timeIntervalSince(testedAt ?? savedAt!) > 182 * 86_400 }
+    public func isTestDue(_ now: Date = Date()) -> Bool { !isPlain && state == .open && savedAt != nil && now.timeIntervalSince(testedAt ?? savedAt!) > 182 * 86_400 }
 
     /// After the Keychain was erased. Returns false if it is not the right key.
     public func unlock(_ typed: String) -> Bool {
@@ -136,6 +180,7 @@ public final class KeyRing {
     /// What the owner typed is either an archive's own key or the one for everything. Returns the archive's own.
     /// `near` are folders where a key file may be, such as the drive with the backup.
     public func archiveKey(for id: String, typed: String, near: [URL] = []) -> String {
+        for found in near.flatMap({ KeyFile.all(in: $0) }) { if let entry = found.plain?[id] { return entry.key } }
         guard let typedKey = RecoveryKey(typed) else { return typed }
         // Ones that were put aside count too: the key they need may have turned up again.
         for found in [KeyFile.read(local)].compactMap({ $0 }) + near.flatMap({ KeyFile.all(in: $0) }) + KeyFile.all(in: folder, named: "Old Archiver Keys") {

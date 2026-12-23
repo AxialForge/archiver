@@ -12,9 +12,9 @@ struct AppSettingsView: View {
         Form {
             Section("Appearance") { Picker("Theme", selection: $choices.theme) { ForEach(Theme.allCases) { Text($0.name).tag($0) } } }
             LockSection()
-            KeySection()
+            if model.security == .full { KeySection() }
             Section { StartAtLoginRow() } header: { Text("Archiving") } footer: {
-                note("How often each archive checks is in that archive's own settings.")
+                note("How often each archive checks is in that applet's own settings.")
             }
             UpdateSection()
         }
@@ -30,26 +30,28 @@ private func note(_ text: LocalizedStringKey) -> some View {
 
 private struct LockSection: View {
     @Environment(ShellModel.self) private var model
+    @State private var problem: String?
 
     var body: some View {
         @Bindable var lock = model.lock
         Section {
-            Toggle(isOn: $lock.isRequired) {
-                Text(lock.hasTouchID ? "Require Touch ID to open" : "Require your password to open")
-                Text(lock.isAvailable ? "Your Mac password always works too." : "This Mac account has no password, so the archives cannot be locked.")
+            LevelPicker { new in
+                problem = nil
+                if await model.setSecurity(new) { if new == .full, model.keys.savedAt == nil { model.keySheet = .show } } else { problem = "The security level was not changed." }
             }
-            .disabled(!lock.isAvailable)
-            if lock.rule != .never {
+            .padding(.vertical, 4)
+            if let problem { Text(problem).foregroundStyle(.orange) }
+            if model.security != .none {
                 Picker(selection: $lock.chosenRule) {
                     Text("1 minute").tag(LockRule.oneMinute)
                     Text("5 minutes").tag(LockRule.fiveMinutes)
                     Text("Only when the window closes").tag(LockRule.closingWindow)
                 } label: {
                     Text("Lock when not used for")
-                    Text("It also locks when the Mac sleeps or its screen locks.")
+                    Text("It also locks when the Mac sleeps or its screen locks. Checks keep running, and exports ask too.")
                 }
             }
-        } header: { Text("Lock") } footer: { note("One lock for all archives. Checks keep running while it is locked. While this is on, exports ask too, because they are not encrypted.") }
+        } header: { Text("Security") } footer: { note("One level for all applets and their backup. You can change it at any time. After a change to full encryption, a drive that is not connected follows at its next backup. Copies made before that stay readable.") }
     }
 }
 

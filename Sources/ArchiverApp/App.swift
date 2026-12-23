@@ -19,17 +19,19 @@ struct ArchiverApp: App {
                 CommandGroup(replacing: .appSettings) { Button("Settings…") { delegate.show(.settings) }.keyboardShortcut(",") }
                 CommandGroup(replacing: .help) {
                     // These open the browser. The app itself goes online only if looking for new versions is turned on.
+                    Button("How Archiver Works") { delegate.showTour() }
                     Link("Archiver Guide", destination: URL(string: Self.site + "/blob/main/docs/Guide.md")!)
                     Link("Look for a New Version", destination: URL(string: Self.site + "/releases/latest")!)
                     Button("Licenses") { if let file = Bundle.main.url(forResource: "Licenses", withExtension: "txt") { NSWorkspace.shared.open(file) } }
                 }
                 CommandGroup(before: .sidebar) {
+                    Button("Search Everything") { delegate.search() }.keyboardShortcut("f", modifiers: [.command, .shift])
                     Button("Home") { delegate.show(.home) }.keyboardShortcut("0")
                     ForEach(Array(ArchiveKind.allCases.enumerated()), id: \.element) { n, kind in
                         Button(kind.title) { delegate.show(.archive(kind)) }.keyboardShortcut(KeyEquivalent(Character("\(n + 1)")))
                     }
                     Button("Insights") { delegate.show(.insights) }.keyboardShortcut("6")
-                    Button("Backups") { delegate.show(.backups) }.keyboardShortcut("5")
+                    Button("Backup") { delegate.show(.backups) }.keyboardShortcut("5")
                     Divider()
                 }
                 CommandMenu("Archive") { SectionCommands(model: delegate.model) }
@@ -76,6 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, @pre
         openWindow()
     }
 
+    func showTour() {
+        if !model.lock.isLocked, !model.welcome.isOpen { model.welcome.showTour() }
+        openWindow()
+    }
+    func search() {
+        openWindow()
+        model.startSearch()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppChoices.shared.theme.apply()
         model.sections.forEach { $0.removeOpenedFiles() }
@@ -103,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, @pre
         Task {
             await model.start()
             // Without an archive there is nothing to do in the background.
-            if isQuiet, !model.hasArchives { openWindow() }
+            if isQuiet, !model.hasArchives || model.welcome.isOpen { openWindow() }
             await model.checkIfDue(trigger: "launch")
         }
     }

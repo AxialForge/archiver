@@ -10,7 +10,7 @@ import UniformTypeIdentifiers
 final class AppModel {
     enum Phase: Equatable { case starting, setup, recovery(String), needsKey, failed(String), ready }
     enum Section: String, CaseIterable, Identifiable {
-        case home = "Overview", contacts = "Contacts", deleted = "Deleted", recent = "Recent Changes", backup = "Backup", settings = "Settings"
+        case home = "Overview", contacts = "Contacts", deleted = "Deleted", recent = "Recent Changes", settings = "Settings"
         var id: Self { self }
         var symbol: String {
             switch self {
@@ -18,7 +18,6 @@ final class AppModel {
             case .contacts: "person.crop.circle"
             case .deleted: "trash"
             case .recent: "clock.arrow.circlepath"
-            case .backup: "externaldrive.badge.timemachine"
             case .settings: "gearshape"
             }
         }
@@ -73,7 +72,10 @@ final class AppModel {
 
     /// Safe to call from anywhere, any number of times.
     func start() async {
-        if starting == nil { starting = Task { await openOrSetUp() } }
+        if starting == nil {
+            settle()
+            starting = Task { await openOrSetUp() }
+        }
         await starting?.value
     }
 
@@ -94,6 +96,12 @@ final class AppModel {
         if !lock.isLocked { forgetContent() }
     }
 
+    /// The archive belongs in Archiver's own folder.
+    private func settle() {
+        place.settle()
+        if place.isRemembered { folder = place.folder }
+    }
+
     @ObservationIgnored private var isHeld = false
     /// The separate app's archive is where this one would go.
     var canTakeOver: Bool { !place.isRemembered && Archive.exists(at: folder) }
@@ -101,6 +109,13 @@ final class AppModel {
     func retry() async {
         isHeld = false
         if Archive.exists(at: folder) { await open() }
+    }
+
+    /// If the keys lie openly, a Keychain without this one is no reason to ask. False if there was nothing to mend.
+    private func mendKey() -> Bool {
+        let info = (try? Data(contentsOf: folder.appendingPathComponent("archive.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard let id = info?["id"] as? String, let own = KeyRing.shared.plainKey(for: id), let key = try? MasterKey(recoveryKey: own) else { return false }
+        return (try? options.keyStore(id).save(key)) != nil
     }
 
     private func open() async {
@@ -111,17 +126,31 @@ final class AppModel {
             enrollKey()
             followPlaces()
             await refresh()
-        } catch ArchiveError.keyMissing { phase = .needsKey } catch ArchiveError.keychain(let code) {
+        } catch ArchiveError.keyMissing { if mendKey() { await open() } else { phase = .needsKey } } catch ArchiveError.keychain(let code) {
             isHeld = true // asking again every half minute would be a flood of password questions
             phase = .failed("macOS did not hand over the key to this archive (\(code)). Try again, and choose Always Allow when macOS asks.")
         } catch { phase = .failed("\(error)") }
     }
 
+    /// The first one can take long. Nobody has to wait for it.
+    private func firstCheck() { Task { await check() } }
+
+    func setUp() async -> String? {
+        guard phase == .setup else { return nil }
+        guard isAllowed else { return "Archiver may not read this yet." }
+        await createArchive()
+        if case .failed(let text) = phase { return text }
+        return nil
+    }
+    var isAllowed: Bool { options.isAllowed }
+    func allow() async { if AppleContacts.isUndecided { _ = await AppleContacts.askPermission() } else { NSWorkspace.shared.open(MacAccess.contactsSettings) } }
+    func startEarlierRestore() { if phase == .ready { startRestore() } }
+
     func createArchive() async {
         if Archive.exists(at: folder) {
             takeOver()
             await open()
-            return await check()
+            return firstCheck()
         }
         if options.demo == nil, !AppleContacts.isAllowed { return }
         do {
@@ -130,7 +159,7 @@ final class AppModel {
             KeyRing.shared.add(.contacts, id: made.archive.id, key: made.key.recoveryKey)
             // Only the first archive has something to write down.
             let isKnown = KeyRing.shared.state == .open
-            if isKnown, KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
+            if isKnown, KeyRing.shared.isPlain || KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
             phase = .recovery(isKnown ? KeyRing.shared.recoveryKey ?? made.key.recoveryKey : made.key.recoveryKey)
         } catch { phase = .failed("\(error)") }
     }
@@ -139,7 +168,7 @@ final class AppModel {
         await open()
         // On by default, as the setup screen says. Settings turns it off.
         LoginItem.set(true)
-        await check(trigger: "first")
+        firstCheck()
     }
 
     func open(with recoveryKey: String) async -> String? {
@@ -201,6 +230,22 @@ final class AppModel {
             LatestItem(id: "\($0.id)", kind: .contacts, symbol: "person.crop.circle", text: $0.name, detail: $0.lines.first ?? "Changed", date: Date(ms: $0.at))
         }
     }
+
+    // MARK: For the search and the summary
+
+    func activity() async -> Activity? {
+        guard phase == .ready, let times = try? await reader?.activity(since: Activity.since()) else { return nil }
+        return Activity(times)
+    }
+
+    func find(_ text: String, limit: Int) async -> [FoundItem] {
+        guard phase == .ready, !lock.isLocked, let hits = try? await reader?.search(text), !lock.isLocked else { return [] }
+        return hits.prefix(limit).map { h in
+            FoundItem(.contacts, "\(h.person.id)", symbol: "person.crop.circle", title: h.person.name, detail: h.oldValue.map { "Used to have \($0)" } ?? (h.person.state == .deleted ? "Deleted from Contacts, kept here" : h.person.subtitle), date: nil, ref: h.person.id)
+        }
+    }
+
+    func reveal(_ item: FoundItem) { reveal(item.kind, item.ref) }
 
     // MARK: For Insights
 

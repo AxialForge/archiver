@@ -83,7 +83,7 @@ private struct HomeAttention: View {
                 Text("Worth a look").font(.headline)
                 if let advice = model.backup.advice {
                     Notice(title: advice, symbol: "externaldrive.badge.exclamationmark",
-                           detail: "A backup is encrypted, and only needs your recovery key to be restored.", button: "Open Backup") { model.section = .backup }
+                           detail: "One backup covers all your archives.", button: "Open Backup") { AppRoutes.openBackups() }
                 }
                 if status.waitingNotes > 0 {
                     Notice(title: Format.count(Int(status.waitingNotes), "note is", "notes are") + " still in iCloud", symbol: "icloud.and.arrow.down", detail: "Open Notes and let it finish syncing. Every check tries again.")

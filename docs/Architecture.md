@@ -16,6 +16,9 @@ ArchiverApp                 home screen, menu bar, window, lock screen, app sett
 ## Insights
 Not an archive. Each section hands out an `InsightFeed`: who, when and which way, never the text of a message. `InsightsCore` matches the addresses to people and counts, with no screens and no database, so all of it can be tested. `People.init` is where matches are decided. Its order matters, and its rule is that unknown is better than wrong.
 
+## Search and summaries
+`find` and `activity` in `ArchiveSection`. `find` returns `FoundItem`s, and the applet gets its own back in `reveal`. The search field stays one view on Home while results replace the page below it. A second field would lose what is being typed.
+
 ## Never change
 - An existing `schema` step. Add a new one.
 - The `…-archiver/v1/…` text in `MasterKey.derive`, or the recovery key format. `OneProcessTests` holds the values of the separate apps.
@@ -27,7 +30,14 @@ Not an archive. Each section hands out an `InsightFeed`: who, when and which way
 - The name has the start of its ID, so two Macs can share a drive.
 - Entries are never removed. An old backup may need them.
 
+**Security levels.** The archives are always encrypted, at every level. Without full encryption the key file holds the same keys openly (`format` 2, `plain`). So changing the level rewrites one small file, not gigabytes, and one file name means a switch replaces the old one. `SecurityLevel.set` asks the owner on the way down. An open file also mends a Keychain that lost a key.
+
+## Storage
+`ArchivePlace.storage` is where an archive belongs. `settle` brings one from elsewhere with a single rename, before anything has it open, and never replaces anything or crosses disks. The test build has its own support folder and refuses to start without `--demo`, since it shares the Keychain.
+
 ## Backups
+Everything in a place is in one folder, `BackupLayout.name`. Sets that lie directly in the place are from before, and move in at the next backup. Restoring looks in both.
+
 `BackupPlaces` is the shared list. Each engine keeps its own folder, history and restore points there, and `follow` keeps its list in step. `BackupTurn` lets one run at a time. Copies are read back when they are written; `verify` reads everything; `repairs` copies anew what `verify` found, and only then sets the bad files aside.
 
 Two Macs can share a backup after a restore. `Snapshot.mac` says who made a restore point, and each thins out only its own.

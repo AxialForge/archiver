@@ -19,6 +19,7 @@ actor ArchiveReader {
     init(_ archive: Archive) { self.archive = archive }
     nonisolated var archiveID: String { archive.id }
 
+    func activity(since: Int64) throws -> [Int64] { try archive.activity(since: since) }
     func insightFeed() throws -> InsightFeed { try archive.insightFeed() }
     func library() throws -> Library {
         Library(people: try archive.people(), recent: try archive.recent(), runs: try archive.runs(limit: 8), lastChange: try archive.lastChanges())

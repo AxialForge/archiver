@@ -19,4 +19,7 @@ extension Archive {
         f.changes = try recent(limit: 2000).map { .init(contact: $0.person, at: $0.at, text: $0.lines.isEmpty ? "Changed" : $0.lines.joined(separator: ". ")) }
         return f
     }
+
+    /// When things happened, for the summary on the home screen.
+    public func activity(since: Int64) throws -> [Int64] { try db.rows("SELECT at FROM event WHERE at >= ? AND kind NOT IN ('first', 'completed')", [.int(since)]) { $0.int(0) } }
 }

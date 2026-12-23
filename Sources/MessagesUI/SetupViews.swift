@@ -1,74 +1,12 @@
+import AppKit
 import ArchiverKit
 import SwiftUI
 
 struct SetupView: View {
     @Environment(AppModel.self) private var model
-    @State private var canRead = false
-    @State private var folderProblem: String?
-    @State private var isChoosing = false
-    /// Opened from the disk image, or run by macOS from a hidden copy because it was never moved.
-    private static let mustMove = ["/Volumes/", "/AppTranslocation/"].contains { Bundle.main.bundlePath.contains($0) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(model.canTakeOver ? "Continue your messages archive" : "Set up your messages archive").font(.system(size: 26, weight: .bold)).accessibilityAddTraits(.isHeader)
-            Text("Archiver reads Messages and never changes it. Your archive stays on this Mac.")
-                .foregroundStyle(.secondary).padding(.top, 4).padding(.bottom, 18)
-            if model.canTakeOver { TakeOverNote(place: model.place) }
-            if Self.mustMove {
-                Label("Move Archiver to your Applications folder first, then open it from there. macOS ties Full Disk Access to where the app is.", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(Palette.warningText).padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Palette.warning, in: .rect(cornerRadius: 8))
-            }
-            SetupStep(number: 1, title: "Turn on Messages in iCloud", detail: "Do this on your iPhone and this Mac so the full history syncs here.") { EmptyView() }
-            SetupStep(number: 2, title: "Allow Full Disk Access", detail: "macOS requires this to read the Messages database. Reopen the app after turning it on.") {
-                if canRead { Badge(text: "Done", isGood: true) } else {
-                    Link("Open System Settings", destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                }
-            }
-            SetupStep(number: 3, title: "Choose the archive folder", detail: folderProblem ?? model.folder.path) {
-                Button("Choose") { isChoosing = true }.controlSize(.large)
-            }
-            HStack {
-                Text("The first archive can take a while. After that, the app starts at login and checks from the menu bar.").foregroundStyle(.secondary)
-                Spacer()
-                Button(model.canTakeOver ? "Continue this archive" : "Start archiving") { Task { await model.createArchive() } }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!canRead || Self.mustMove || (model.canTakeOver && model.place.isOldAppRunning))
-            }
-            .padding(.top, 28)
-            Button("Restore from a backup instead…") { model.startRestore() }.buttonStyle(.link).padding(.top, 12).disabled(Self.mustMove)
-        }
-        .font(.system(size: 14)).frame(maxWidth: 680).padding(36)
-        .task {
-            // Notices the permission as soon as macOS grants it.
-            while !Task.isCancelled {
-                canRead = model.canReadMessages()
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
-        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.folder]) {
-            if case .success(let url) = $0 { folderProblem = model.choose(folder: url) }
-        }
-    }
-}
-
-private struct SetupStep<Action: View>: View {
-    let number: Int, title: LocalizedStringKey, detail: String
-    @ViewBuilder let action: Action
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 16) {
-                Text(number, format: .number).font(.system(size: 20, weight: .bold)).frame(width: 30, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).fontWeight(.semibold)
-                    Text(detail).foregroundStyle(.secondary)
-                }
-                Spacer()
-                action
-            }
-            .padding(.vertical, 16)
-            Divider()
-        }
+        AppletSetup(kind: model.kind, place: model.place, canTakeOver: model.canTakeOver, isAllowed: { model.isAllowed }, allow: { await model.allow() },
+                    start: { await model.createArchive() }, restore: { model.startRestore() })
     }
 }
 

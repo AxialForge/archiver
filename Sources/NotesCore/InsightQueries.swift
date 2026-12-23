@@ -9,4 +9,7 @@ extension Archive {
             return text?.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
         }.prefix(limit))
     }
+
+    /// When things happened, for the summary on the home screen.
+    public func activity(since: Int64) throws -> [Int64] { try db.rows("SELECT COALESCE(modified_at, seen_at) FROM note_version WHERE COALESCE(modified_at, seen_at) >= ? UNION ALL SELECT recorded_at FROM memo WHERE recorded_at >= ?", [.int(since), .int(since)]) { $0.int(0) } }
 }

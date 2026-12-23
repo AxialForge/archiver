@@ -89,7 +89,7 @@ private struct HomeAttention: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Worth a look").font(.headline)
                 if let advice = model.backup.advice {
-                    Notice(title: advice, symbol: "externaldrive.badge.exclamationmark", detail: "A backup is encrypted, and only needs your recovery key to be restored.", button: "Open Backup") { model.section = .backup }
+                    Notice(title: advice, symbol: "externaldrive.badge.exclamationmark", detail: "One backup covers all your archives.", button: "Open Backup") { AppRoutes.openBackups() }
                 }
                 if let missing {
                     Notice(title: model.missingText ?? "A recording is missing", symbol: "icloud.and.arrow.down", detail: "Play it once in the Phone app to bring it to this Mac. Every check tries again.", button: "Show") { model.show(missing) }

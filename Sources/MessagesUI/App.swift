@@ -37,7 +37,6 @@ struct MainView: View {
             case .calls: CallsView()
             case .media: GalleryView()
             case .merge: MergeView()
-            case .backup: BackupView()
             case .settings: SettingsView()
             }
         }

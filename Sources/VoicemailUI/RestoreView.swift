@@ -14,6 +14,8 @@ final class RestoreModel: Identifiable {
     var chosen: String?
     var typedKey = ""
     private(set) var needsKey = false
+    /// Its keys lie openly next to it.
+    private(set) var isOpen = false
     private(set) var problem: String?
     var parent: URL
 
@@ -24,8 +26,9 @@ final class RestoreModel: Identifiable {
 
     init(options: LaunchOptions, near archive: URL, source: URL?) {
         self.options = options
-        let folder = archive.deletingLastPathComponent()
-        parent = FileManager.default.fileExists(atPath: folder.path) ? folder : FileManager.default.homeDirectoryForCurrentUser
+        parent = StartOptions.current.demo == nil ? ArchivePlace.storageRoot : archive.deletingLastPathComponent()
+        // On a new Mac there is none yet.
+        try? FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if let source { look(in: source) }
     }
 
@@ -41,15 +44,16 @@ final class RestoreModel: Identifiable {
     func look(in url: URL) {
         problem = nil
         do {
-            let found = try BackupSet(at: url)
+            let found = try BackupLayout.folders(in: url).lazy.compactMap { try? BackupSet(at: $0) }.first ?? BackupSet(at: url)
             (set, snapshots) = (found, found.snapshots())
             chosen = snapshots.first?.name
+            isOpen = KeyRing.isOpen([found.folder.deletingLastPathComponent(), found.folder])
             needsKey = (try? options.keyStore(found.archiveID).load()) == nil
             if snapshots.isEmpty { problem = "This backup has no complete restore point." }
         } catch { (set, snapshots, problem) = (nil, [], "\(error)") }
     }
 
-    var canStart: Bool { chosen != nil && (!needsKey || !typedKey.isEmpty) }
+    var canStart: Bool { chosen != nil && (!needsKey || isOpen || !typedKey.isEmpty) }
 
     func run() async {
         guard let set, let snapshot = snapshots.first(where: { $0.name == chosen }) else { return }
@@ -143,13 +147,7 @@ private struct RestoreChoices: View {
                     }
                 }
             }
-            if restore.set != nil {
-                LabeledContent("Put it in") {
-                    Text(restore.parent.path).lineLimit(2)
-                    Button("Choose…") { choose("A new folder will be made here.") { restore.parent = $0 } }
-                }
-            }
-            if restore.needsKey {
+            if restore.needsKey, !restore.isOpen {
                 KeyField(text: $restore.typedKey)
                 Text("This Mac does not have the key for this backup. Type your recovery key: the one for everything, or this archive's own.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

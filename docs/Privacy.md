@@ -17,9 +17,9 @@ Only for the archives you set up, and always without changing anything.
 **Full Disk Access** lets an app read far more than this. macOS has no smaller permission that covers these. The source code is public so anyone can check what is read.
 
 ## What it stores
-- **Four separate archives**, in the folders you choose. Databases are encrypted with SQLCipher (AES-256), files with AES-256-GCM. Each has its own key.
+- **Four separate archives**, in Archiver's own folder on this Mac. Databases are encrypted with SQLCipher (AES-256), files with AES-256-GCM. Each has its own key.
 - **The keys**, in your login Keychain: one for each archive, and your recovery key.
-- **A key file**, on this Mac and next to every backup. It holds the archives' keys, encrypted (AES-256-GCM) with your recovery key. How many archives there are can be guessed from its size, nothing more.
+- **A key file**, on this Mac and next to every backup. It holds the archives' keys, encrypted (AES-256-GCM) with your recovery key. How many archives there are can be guessed from its size, nothing more. **Only with full encryption.** With the levels *None* and *App lock* the keys are in this file openly, so whoever has the files, or a backup, can read everything.
 - **Settings**, in the app's preferences. They hold nothing from the archives.
 - **Backups**, where you put them, encrypted with the same keys. File names, sizes, dates and some counts can be seen without the key.
 
@@ -32,4 +32,4 @@ Insights works out who you are in touch with, and how often. It does that on thi
 - **Apple's own data.** Turn on FileVault to protect it.
 
 ## What the lock does
-Touch ID or your Mac password guards the window for all archives together, and locking clears what was loaded. Exports ask again, because they are not encrypted, unless you turned the lock off. It does not protect against software that runs as you with full access to this Mac.
+Touch ID or your Mac password guards the window for all archives together, and locking clears what was loaded. Exports ask again, because they are not encrypted, unless your security level is *None*. It does not protect against software that runs as you with full access to this Mac.

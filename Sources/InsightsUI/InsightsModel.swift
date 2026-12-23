@@ -73,7 +73,22 @@ public final class InsightsModel {
     public init() {
         let demo = StartOptions.current.demo
         vault = SealedVault(name: "insights", demo: demo)
-        file = (demo ?? URL.applicationSupportDirectory.appendingPathComponent("Archiver")).appendingPathComponent("Insights Corrections.sealed")
+        file = (demo ?? StartOptions.support).appendingPathComponent("Insights Corrections.sealed")
+    }
+
+    /// For the home screen: a few words, nothing to look up.
+    public struct Highlight: Identifiable, Equatable { public let symbol: String, value: String, label: String; public var id: String { label } }
+    public private(set) var highlights: [Highlight] = []
+
+    private nonisolated static func highlights(_ i: Insights, _ noticed: [Insights.Noticed]) -> [Highlight] {
+        let month = i.touches(since: i.now.addingTimeInterval(-30 * 86_400)), t = Insights.totals(month)
+        var out: [Highlight] = []
+        if t.messages > 0 { out.append(.init(symbol: "bubble.left.and.bubble.right", value: t.messages.formatted(), label: "messages in 30 days")) }
+        if let top = i.ranked(month).first(where: { $0.person.isContact && !$0.person.isCompany }) { out.append(.init(symbol: "person.crop.circle", value: top.person.name, label: "most contact lately")) }
+        let open = noticed.count { if case .unreturned = $0.reason { true } else { false } }
+        if open > 0 { out.append(.init(symbol: "phone.arrow.up.right", value: open.formatted(), label: open == 1 ? "call to return" : "calls to return")) }
+        else if t.callSeconds > 0 { out.append(.init(symbol: "phone", value: Words.length(t.callSeconds), label: "on calls in 30 days")) }
+        return out
     }
 
     // MARK: Loading and forgetting
@@ -94,7 +109,7 @@ public final class InsightsModel {
     public func forget() {
         round += 1
         (insights, trends, people, noticed, timeline, mentions, loaded, loadedAt, corrections, query, selection, isLoading, problem) = (nil, Trends(), [], [], [], [], [], nil, Corrections(), "", nil, false, nil)
-        (missing, knowsCorrections) = ([], false)
+        (missing, knowsCorrections, highlights) = ([], false, [])
     }
 
     private func loadCorrections() {
@@ -108,12 +123,13 @@ public final class InsightsModel {
 
     private func match() async {
         let feeds = loaded, corrections = corrections, mine = round
-        let (made, people, noticed) = await Task.detached(priority: .userInitiated) {
+        let (made, people, noticed, highlights) = await Task.detached(priority: .userInitiated) {
             let i = Insights(feeds, corrections: corrections, format: Words.address)
-            return (i, i.ranked(i.touches(since: nil)), i.noticed())
+            let noticed = i.noticed()
+            return (i, i.ranked(i.touches(since: nil)), noticed, Self.highlights(i, noticed))
         }.value
         guard mine == round else { return }
-        (insights, self.people, self.noticed) = (made, people, noticed)
+        (insights, self.people, self.noticed, self.highlights) = (made, people, noticed, highlights)
         if let selection, !people.contains(where: { $0.id == selection }) { self.selection = nil }
         await count()
         await loadPerson()

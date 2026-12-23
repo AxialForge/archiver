@@ -88,7 +88,7 @@ private struct HomeAttention: View {
                 if let note { Notice(title: "About the last check", symbol: "exclamationmark.bubble", detail: note) }
                 if let advice = model.backup.advice {
                     Notice(title: advice, symbol: "externaldrive.badge.exclamationmark",
-                           detail: "A backup is encrypted, and only needs your recovery key to be restored.", button: "Open Backup") { model.section = .backup }
+                           detail: "One backup covers all your archives.", button: "Open Backup") { AppRoutes.openBackups() }
                 }
             }
         }

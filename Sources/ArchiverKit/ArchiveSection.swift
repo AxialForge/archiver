@@ -54,6 +54,21 @@ public protocol ArchiveSection: AnyObject {
     /// The newest few things, for the home screen. Only asked while unlocked.
     func latest() async -> [LatestItem]
 
+    /// Whether macOS lets it read its source.
+    var isAllowed: Bool { get }
+    /// Asks macOS, or opens the place in System Settings where the user can.
+    func allow() async
+    /// Switches the applet on: a new archive, and the first check in the background. Returns what went wrong.
+    func setUp() async -> String?
+    /// Opens the sheet to go back to an earlier restore point of this archive.
+    func startEarlierRestore()
+
+    /// For its card on the home screen: when things happened, without what they were.
+    func activity() async -> Activity?
+    /// The best matches, for the search across all applets. Only asked while unlocked.
+    func find(_ text: String, limit: Int) async -> [FoundItem]
+    func reveal(_ item: FoundItem)
+
     // Insights. Only asked while unlocked.
     /// Who and when, without any content.
     func insightFeed() async -> InsightFeed?
@@ -126,29 +141,6 @@ public struct LatestItem: Identifiable, Equatable, Sendable {
     public let id: String, kind: ArchiveKind, symbol: String, text: String, detail: String, date: Date
     public init(id: String, kind: ArchiveKind, symbol: String, text: String, detail: String, date: Date) {
         (self.id, self.kind, self.symbol, self.text, self.detail, self.date) = ("\(kind.rawValue) \(id)", kind, symbol, text, detail, date)
-    }
-}
-
-/// In an archive's Backup screen, instead of its own list of places.
-public struct PlacesNote: View {
-    let isEmpty: Bool
-    public init(isEmpty: Bool) { self.isEmpty = isEmpty }
-    public var body: some View {
-        if isEmpty {
-            ContentUnavailableView {
-                Label("No backup yet", systemImage: "externaldrive.badge.plus")
-            } description: { Text("Choose a drive, a network share or iCloud Drive once, and all your archives are backed up there, encrypted.") } actions: {
-                Button("Choose a Place…") { AppRoutes.openBackups() }.buttonStyle(.borderedProminent)
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            LabeledContent {
-                Button("All Backups…") { AppRoutes.openBackups() }
-            } label: {
-                Text("Places and schedules")
-                Text("Shared by all archives.")
-            }
-        }
     }
 }
 

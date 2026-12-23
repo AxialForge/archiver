@@ -1,5 +1,13 @@
 # Changes
 
+## 0.2.0
+- A welcome that shows how Archiver works and sets everything up in one go.
+- Three security levels: none, app lock, full encryption.
+- Everything is stored in Archiver's own folder. Existing archives on the same disk are moved there.
+- One backup for everything, in one folder, with one button.
+- A simpler home screen, with a summary of each applet and of Insights.
+- Search across messages, voicemails, contacts and notes.
+
 ## 0.1.0
 The first version. Brings together Message Archiver 0.10.2, Voicemail Archiver 0.4.2, Contacts Archiver 0.5.0 and Notes Archiver 0.1.0.
 - A home screen with all four archives, one menu bar item, one lock, one set of app settings.

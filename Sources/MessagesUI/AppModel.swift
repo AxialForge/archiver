@@ -10,7 +10,7 @@ import Observation
 final class AppModel {
     enum Phase: Equatable { case starting, setup, recovery(String), needsKey, failed(String), ready }
     enum Section: String, CaseIterable, Identifiable {
-        case home = "Overview", conversations = "Conversations", calls = "Calls", media = "Media", merge = "Merge", backup = "Backup", settings = "Settings"
+        case home = "Overview", conversations = "Conversations", calls = "Calls", media = "Media", merge = "Merge", settings = "Settings"
         var id: Self { self }
         var symbol: String {
             switch self {
@@ -19,7 +19,6 @@ final class AppModel {
             case .calls: "phone"
             case .media: "photo.on.rectangle.angled"
             case .merge: "arrow.triangle.merge"
-            case .backup: "externaldrive.badge.timemachine"
             case .settings: "gearshape"
             }
         }
@@ -131,6 +130,7 @@ final class AppModel {
     /// Safe to call from anywhere, any number of times.
     func start() async {
         if starting == nil {
+            settle()
             starting = Task {
                 if place.isRemembered, Archive.exists(at: folder) { await open() }
                 else if place.isRemembered { phase = .failed("There is no archive in \(folder.path). If it is on another drive, attach that drive. Archiver keeps trying.") }
@@ -140,6 +140,12 @@ final class AppModel {
         await starting?.value
     }
 
+    /// The archive belongs in Archiver's own folder.
+    private func settle() {
+        place.settle()
+        if place.isRemembered { folder = place.folder }
+    }
+
     @ObservationIgnored private var isHeld = false
     /// The separate app's archive is where this one would go.
     var canTakeOver: Bool { !place.isRemembered && Archive.exists(at: folder) }
@@ -147,6 +153,13 @@ final class AppModel {
     func retry() async {
         isHeld = false
         if Archive.exists(at: folder) { await open() }
+    }
+
+    /// If the keys lie openly, a Keychain without this one is no reason to ask. False if there was nothing to mend.
+    private func mendKey() -> Bool {
+        let info = (try? Data(contentsOf: folder.appendingPathComponent("archive.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard let id = info?["id"] as? String, let own = KeyRing.shared.plainKey(for: id), let key = try? MasterKey(recoveryKey: own) else { return false }
+        return (try? options.keyStore(id).save(key)) != nil
     }
 
     private func open() async {
@@ -161,7 +174,7 @@ final class AppModel {
             followPlaces()
             await refreshStatus()
             if isWindowOpen { await windowOpened() }
-        } catch ArchiveError.keyMissing { phase = .needsKey } catch ArchiveError.keychain(let code) {
+        } catch ArchiveError.keyMissing { if mendKey() { await open() } else { phase = .needsKey } } catch ArchiveError.keychain(let code) {
             isHeld = true // asking again every half minute would be a flood of password questions
             phase = .failed("macOS did not hand over the key to this archive (\(code)). Try again, and choose Always Allow when macOS asks.")
         } catch { phase = .failed("\(error)") }
@@ -184,7 +197,7 @@ final class AppModel {
         selection = []
         choices = SearchChoices()
         chat = nil
-        library = Library()
+        (library, findable) = (Library(), [])
         (hits, query, openProblem, actionProblem, mergeRequest, labelEdit) = ([], "", nil, nil, nil, nil)
         if restore?.isUnderWay != true { restore = nil } // one that has finished still has to be decided on
         names = NameBook()
@@ -259,22 +272,26 @@ final class AppModel {
         return try? options.keyStore(id).load()?.recoveryKey
     }
 
-    func choose(folder new: URL) -> String? {
-        let path = new.resolvingSymlinksInPath().path
-        let isLocal = (try? new.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal ?? true
-        if !isLocal || path.contains("/Library/Mobile Documents") || path.contains("/Library/CloudStorage") {
-            return "Choose a folder on this Mac or an attached drive. Shared and cloud folders are for backups only."
-        }
-        folder = Archive.exists(at: new) ? new : new.appendingPathComponent("Message Archive")
+    /// Makes a new archive, or opens the one already in the chosen folder.
+    /// The first one can take long. Nobody has to wait for it.
+    private func firstCheck() { Task { await check() } }
+
+    func setUp() async -> String? {
+        guard phase == .setup else { return nil }
+        guard isAllowed else { return "Archiver may not read this yet." }
+        await createArchive()
+        if case .failed(let text) = phase { return text }
         return nil
     }
+    var isAllowed: Bool { canReadMessages() }
+    func allow() async { NSWorkspace.shared.open(MacAccess.fullDiskSettings) }
+    func startEarlierRestore() { if phase == .ready { startRestore() } }
 
-    /// Makes a new archive, or opens the one already in the chosen folder.
     func createArchive() async {
         if Archive.exists(at: folder) {
             takeOver()
             await open()
-            return await check()
+            return firstCheck()
         }
         do {
             let made = try Archive.create(at: folder, keyStore: options.keyStore)
@@ -282,7 +299,7 @@ final class AppModel {
             KeyRing.shared.add(.messages, id: made.archive.id, key: made.key.recoveryKey)
             // Only the first archive has something to write down.
             let isKnown = KeyRing.shared.state == .open
-            if isKnown, KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
+            if isKnown, KeyRing.shared.isPlain || KeyRing.shared.savedAt != nil { return await recoveryKeySaved() }
             phase = .recovery(isKnown ? KeyRing.shared.recoveryKey ?? made.key.recoveryKey : made.key.recoveryKey)
         } catch { phase = .failed("\(error)") }
     }
@@ -292,7 +309,7 @@ final class AppModel {
         guard phase == .ready else { return }
         // On by default, as the setup screen says. The Settings screen turns it off.
         LoginItem.set(true)
-        await check()
+        firstCheck()
     }
 
     func unlock(with recoveryKey: String) async -> String? {
@@ -323,6 +340,33 @@ final class AppModel {
             LatestItem(id: "\($0.id)", kind: .messages, symbol: "bubble.left", text: $0.name, detail: $0.preview, date: Date(ms: $0.lastMessageAt))
         }
     }
+
+    // MARK: For the search and the summary
+
+    /// Every conversation, read once for searching.
+    @ObservationIgnored private var findable: [ConversationItem] = []
+
+    func activity() async -> Activity? {
+        guard phase == .ready, let times = try? await reader?.activity(since: Activity.since()) else { return nil }
+        return Activity(times)
+    }
+
+    func find(_ text: String, limit: Int) async -> [FoundItem] {
+        guard phase == .ready, !lock.isLocked else { return [] }
+        await needNames()
+        if findable.isEmpty, let list = try? await reader?.library(sort: .recent, names: names).conversations, !lock.isLocked { findable = list }
+        let names = names, byID = Dictionary(findable.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let digits = text.contains(where: \.isLetter) ? "" : text.filter(\.isNumber)
+        let chats = findable.filter { c in c.category != .spam && (c.name.localizedStandardContains(text) || digits.count > 2 && c.addresses.contains { $0.filter(\.isNumber).contains(digits) }) }
+            .map { FoundItem(.messages, "chat \($0.id)", symbol: $0.isGroup ? "person.2" : "bubble.left.and.bubble.right", title: $0.name, detail: "Conversation, \(Format.count(Int($0.messageCount), "message", "messages"))", date: Date(ms: $0.lastMessageAt), kind: .message, ref: $0.id) }
+        let hits = (try? await reader?.search(text, SearchChoices(), names: names)) ?? []
+        guard !lock.isLocked else { return [] }
+        return Array(chats.prefix(max(2, limit / 2))) + hits.prefix(limit).map { h in
+            FoundItem(.messages, "\(h.id)", symbol: "bubble.left", title: byID[h.conversation]?.name ?? "Conversation", detail: h.text, date: Date(ms: h.sentAt), kind: .message, ref: h.conversation, token: h.guid)
+        }
+    }
+
+    func reveal(_ item: FoundItem) { if let guid = item.token { show(conversation: item.ref, at: guid) } else { reveal(item.kind, item.ref) } }
 
     // MARK: For Insights
 

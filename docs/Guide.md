@@ -1,10 +1,26 @@
 # Guide
 
 ## Setting up
-1. Drag **Archiver** to **Applications** and open it from there.
-2. On the home screen, open an archive and follow its steps. For messages, voicemail and notes, turn on Archiver in **System Settings > Privacy & Security > Full Disk Access**, then reopen it. Once covers all three.
-3. **Save your recovery key somewhere other than this Mac.** You get one key, with your first archive, and it opens everything. Nobody can recover it for you.
-4. Click **Backed up** on the home screen and choose a place for backups.
+1. Drag **Archiver** to **Applications** and open it from there. A short introduction shows how it works. You can see it again from the **Help** menu.
+2. **Choose how safe it should be** (see below).
+3. **Choose what to keep.** For messages, voicemail and notes, turn on Archiver in **System Settings > Privacy & Security > Full Disk Access**. If macOS reopens Archiver, setup goes on where it was.
+4. **Choose a place for the backup.** One place is enough for everything.
+
+## The three security levels
+One level holds for all applets and their backup. Change it at any time in **Settings**. It takes a moment, whatever the size of your archives.
+
+| | Opens with | If someone gets the files or a backup |
+| --- | --- | --- |
+| **None** | A click | They can read them |
+| **App lock** | Touch ID or your Mac password | They can still read them |
+| **Full encryption** | Touch ID or your Mac password | They can do nothing without your recovery key |
+
+With full encryption you get one recovery key. **Save it somewhere other than this Mac.** Nobody can recover it for you.
+
+Going down asks you first. After going up to full encryption, a drive that is not connected follows at its next backup. Copies somebody made before that stay readable.
+
+## Where things are kept
+Everything is in Archiver's own folder, `~/Library/Application Support/Archiver`. Deleting the app does not delete it. Archives that an earlier version kept elsewhere on the same disk are moved there when Archiver opens. One on another disk stays where it is.
 
 ## Moving over from the separate apps
 Archiver finds the archives of Message, Voicemail, Contacts and Notes Archiver and offers to continue them. Do them one at a time:
@@ -13,25 +29,26 @@ Archiver finds the archives of Message, Voicemail, Contacts and Notes Archiver a
 2. In Archiver, open that archive and click **Continue this archive**.
 3. macOS asks for your Mac password, so that Archiver may read the key the old app saved. Choose **Always Allow**. Archiver then keeps its own copy.
 
-The archive stays in its folder and is not converted. The schedule, reminders and backup places come along. Existing backups go on being used. From then on, Archiver's one recovery key opens this archive too. Its old key keeps working, also for backups made before.
+The archive moves into Archiver's own folder the next time Archiver opens, if it is on the same disk. It is not converted. The schedule, reminders and backup places come along. Existing backups go on being used. From then on, Archiver's one recovery key opens this archive too. Its old key keeps working, also for backups made before.
 
 Keep the old app until you have seen your archive in the new one. Do not run both on the same archive: nothing breaks, because only one can write at a time, but both would check and back up.
 
-## Is everything safe?
-The top of the home screen answers that with three checks. Click one to do something about it.
+## Home
+The line at the top says whether everything is safe, or the one thing to do next. Below it are the applets, with how much each keeps, what is new this week, and the last twelve months. The strip at the bottom shows how it works: reads your apps, backs up, security. Click any part to open it.
 
-- **Archived:** when everything on this Mac was last saved.
-- **Backed up:** whether every archive has a whole backup from the last five weeks somewhere other than this Mac. One in iCloud Drive counts once it is uploaded.
-- **Recoverable:** whether you saved your recovery key. Every six months it asks you to type it in, to prove you still have it.
+## Search
+Type in the field on **Home** (⇧⌘F from anywhere) to search messages, voicemails, contacts and notes at once. Click a result to open it in its applet. The button at the top left goes back to the results. Esc clears the search.
 
-## Backups
-Choose a place once, and every archive is backed up there, also ones you add later. Two places are better than one, for example a drive at home and iCloud Drive.
+## The backup
+There is one backup for everything. Choose a place, and Archiver makes one folder there, **Archiver Backup**. Applets you switch on later are included. Two places are better than one, for example a drive at home and iCloud Drive.
 
-- Backups run by themselves, daily or weekly, when the place can be reached and the Mac is on power.
-- Every new file is read back right after it is copied. Once a week a whole drive is read again, because drives age. Cloud drives are only read again when you click **Verify**, because that downloads everything.
-- If a file in a backup turns out to be damaged, the next backup replaces it from the archive, if the archive's own copy is good.
-- Each archive keeps 7 daily, 4 weekly and 12 monthly restore points.
-- Next to the backups is a small file called *Archiver Keys*. It holds each archive's own key, sealed with your recovery key. **Keep it with the backups** if you move them.
+- It runs by itself, daily or weekly, when the place can be reached and the Mac is on power.
+- Every new file is read back right after it is copied. Once a week a whole drive is read again, because drives age. Cloud drives are only read again when you click **Check**, because that downloads everything.
+- If a file in the backup turns out to be damaged, the next backup replaces it, if Archiver's own copy is good.
+- It keeps 7 daily, 4 weekly and 12 monthly restore points.
+- **Keep the whole folder together** if you move it. The small file *Archiver Keys* in it is needed to open the rest.
+
+To go back to an earlier day, open **Backup** and click an applet under **Go back to an earlier day**. The current one is kept.
 
 ## Insights
 Insights (⌘6) connects your archives. It needs Messages or Voicemail, and gets better with Contacts and Notes.
@@ -45,20 +62,18 @@ Insights (⌘6) connects your archives. It needs Messages or Voicemail, and gets
 **If a match is wrong,** choose **Not This Person** next to a number, or **Same Person As…**. That only changes Insights. A number that several contacts have, such as a home phone, is kept apart from all of them. A number that changed owners counts for whoever has it now, also for the time before.
 
 ## A new Mac
-1. Install Archiver, connect the drive, and click **Restore from a Backup** on the home screen.
-2. Choose the drive and type your recovery key. Everything comes back, with all its history. If files were missing from the backup, it says how many.
+1. Install Archiver, connect the drive, and click **I have a backup** on the first screen.
+2. Choose the drive. With full encryption, type your recovery key. Everything comes back, with all its history. If files were missing from the backup, it says how many.
 3. If you go on using the old Mac too, both can back up to the same drive. Each keeps its own restore points.
 
-To go back to an earlier state of one archive, open it, choose **Backup**, and restore from the list. The current one is not changed.
-
 ## The recovery key
-It is in **Settings**, behind Touch ID. Keep it apart from the backups: whoever has both can read everything. If this Mac's Keychain is ever erased, Archiver asks for it. If you lost it but your archives still open, you can make a new one there. Older backups still need the old key.
+You have one if you use full encryption. It is in **Settings**, behind Touch ID. Keep it apart from the backups: whoever has both can read everything. If this Mac's Keychain is ever erased, Archiver asks for it. If you lost it but your archives still open, you can make a new one there. Older backups still need the old key.
 
 ## Getting around
-- **Home** (⌘0) shows all four. ⌘1 to ⌘4 open Messages, Voicemail, Contacts and Notes, ⌘5 opens Backups and ⌘6 opens Insights. The grid button at the top goes back.
+- **Home** (⌘0) shows all four. ⌘1 to ⌘4 open Messages, Voicemail, Contacts and Notes, ⌘5 opens Backup and ⌘6 opens Insights. The grid button at the top goes back.
 - ⌘R checks what is open, ⇧⌘R checks everything, ⌘L locks.
-- **Settings** (⌘,) has what holds for the whole app: theme, lock, recovery key, start at login, new versions. Each archive has its own settings for its schedule and reminder.
+- **Settings** (⌘,) has what holds for the whole app: theme, security, recovery key, start at login, new versions. Each archive has its own settings for its schedule and reminder.
 - Closing the window leaves the menu bar item, and checks go on. Quitting stops them.
 
 ## Before you delete anything
-Archiver cannot put things back into Apple's apps. Before you delete something there, look it up in the archive, check that nothing is listed as *not on this Mac*, and make a backup and use **Verify**.
+Archiver cannot put things back into Apple's apps. Before you delete something there, look it up in the archive, check that nothing is listed as *not on this Mac*, and make a backup and use **Check**.

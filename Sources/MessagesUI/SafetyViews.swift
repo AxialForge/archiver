@@ -1,3 +1,4 @@
+import ArchiverKit
 import MessagesCore
 import SwiftUI
 
@@ -52,7 +53,7 @@ struct SafetyDetails: View {
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if report.checks.contains(where: { $0.kind != .backup && !$0.passed }) { Button("Check Now") { Task { await model.check() } }.disabled(model.isChecking) }
-                    if report.checks.contains(where: { $0.kind == .backup && !$0.passed }) { Button("Open Backup") { model.section = .backup } }
+                    if report.checks.contains(where: { $0.kind == .backup && !$0.passed }) { Button("Open Backup") { AppRoutes.openBackups() } }
                 }
             }
         } else { ProgressView() }

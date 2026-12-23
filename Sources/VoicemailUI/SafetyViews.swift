@@ -1,3 +1,4 @@
+import ArchiverKit
 import SwiftUI
 import VoicemailCore
 
@@ -34,7 +35,7 @@ private struct SafetyButtons: View {
     var body: some View {
         HStack {
             if needsCheck { Button("Check Now") { Task { await model.check() } }.disabled(model.isChecking) }
-            if needsBackup { Button("Open Backup") { model.section = .backup } }
+            if needsBackup { Button("Open Backup") { AppRoutes.openBackups() } }
         }
     }
 }

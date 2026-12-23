@@ -2,13 +2,13 @@
 
 <img src="docs/images/icon.png" width="96" align="right" alt="Archiver icon">
 
-Archiver keeps **permanent, encrypted copies of what your Mac's apps let go of**: messages, voicemails, contacts and notes. One app, one home screen, one lock. Everything stays on your Mac.
+Archiver keeps **permanent copies of what your Mac's apps let go of**: messages, voicemails, contacts and notes. One app, one home screen, one lock. Everything stays on your Mac.
 
 ![The home screen](docs/images/home.jpg)
 
 > **This is a beta.** Keep a backup of each archive before you delete anything from Apple's apps.
 
-## The four archives
+## The four applets
 | | Keeps |
 | --- | --- |
 | **Messages** | iMessage, SMS and RCS chats with photos and files, deleted and edited messages it saw in time, and the call log |
@@ -24,14 +24,13 @@ Set up only the ones you want. Each is a separate encrypted archive, so one can 
 
 ## What it does
 - **Archives by itself** from the menu bar, after sleep and at login. Checks only add.
-- **Shows it all** in one window: search, play, compare earlier versions, export.
+- **Finds it again:** one search across everything. Play, compare earlier versions, export.
 - **Tells you whether everything is safe:** archived, backed up, and recoverable.
-- **Backs up** all of it, encrypted, to the places you choose, checks the backups, and repairs them.
-- **One recovery key** and one backup bring everything back on a new Mac.
-- **Locks** everything behind Touch ID or your Mac password, while checks keep running.
+- **One backup of everything,** in the places you choose. It checks the backup, repairs it, and brings it all back on a new Mac.
+- **Three security levels:** none, app lock with Touch ID, or full encryption with one recovery key.
 
 ## Coming from the separate apps?
-Archiver replaces Message Archiver, Voicemail Archiver, Contacts Archiver and Notes Archiver. It continues your archives **where they are, without converting them**. See [moving over](docs/Guide.md#moving-over-from-the-separate-apps).
+Archiver replaces Message Archiver, Voicemail Archiver, Contacts Archiver and Notes Archiver. It continues your archives **without converting them**. See [moving over](docs/Guide.md#moving-over-from-the-separate-apps).
 
 ## Requirements
 - macOS 14.4 or later, on Apple silicon or Intel. Voicemail needs a macOS whose Phone app has voicemail (26 or later).

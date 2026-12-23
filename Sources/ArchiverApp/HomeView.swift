@@ -1,25 +1,24 @@
 import ArchiverKit
+import Charts
 import SwiftUI
 
-/// Answers one question first: is everything safe? Then the archives, then what is new.
+/// Simple on purpose: is it safe, find something, and how each applet is doing.
 struct HomeView: View {
     @Environment(ShellModel.self) private var model
     /// Separate apps that still look after an archive this one has taken over.
     @State private var running: [ArchiveKind] = []
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                Header()
-                if !model.ready.isEmpty { ProtectionTiles() }
-                if model.updates.found != nil || !running.isEmpty { Notices(running: running) }
-                ArchiveList()
-                if model.ready.contains(where: { $0.kind == .messages || $0.kind == .voicemail }) { InsightsRow() }
-                if !model.latest.isEmpty { Lately() }
+        VStack(spacing: 0) {
+            // The field stays where it is while the page below it turns into the results. A new one would lose what is being typed.
+            VStack(alignment: .leading, spacing: 20) {
+                if !model.isInSearch { Header() }
+                if !model.ready.isEmpty { SearchField() }
             }
-            .padding(28).frame(maxWidth: 900, alignment: .leading).frame(maxWidth: .infinity)
+            .padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 14).frame(maxWidth: 960, alignment: .leading).frame(maxWidth: .infinity)
+            if model.isInSearch { SearchResults() } else { overview }
         }
-        .navigationTitle("Archiver").navigationSubtitle("")
+        .navigationTitle(model.isInSearch ? "Search" : "Archiver").navigationSubtitle("")
         .task {
             while !Task.isCancelled {
                 running = model.ready.map(\.kind).filter { ArchivePlace($0).isOldAppRunning }
@@ -27,132 +26,78 @@ struct HomeView: View {
             }
         }
         // New things from a check show up without leaving the screen.
-        .onChange(of: model.isChecking) { if !model.isChecking { Task { await model.loadLatest() } } }
+        .onChange(of: model.isChecking) { if !model.isChecking { Task { await model.loadSummaries() } } }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button { Task { await model.checkAll() } } label: {
-                    if model.isChecking { ProgressView().controlSize(.small) } else { Label("Check Everything", systemImage: "arrow.clockwise") }
-                }
-                .disabled(model.isChecking || model.ready.isEmpty).help("Check every archive now")
-                Button("Lock", systemImage: "lock") { model.lock.lockNow() }.disabled(!model.hasArchives).help("Lock all archives")
-                Button("Settings", systemImage: "gearshape") { model.show(.settings) }.help("Theme, lock, recovery key and updates")
+                Button { Task { await model.checkAll() } } label: { if model.isChecking { ProgressView().controlSize(.small) } else { Label("Check Everything", systemImage: "arrow.clockwise") } }
+                    .disabled(model.isChecking || model.ready.isEmpty).help("Look for new things now")
+                if model.security != .none { Button("Lock", systemImage: "lock") { model.lock.lockNow() }.disabled(!model.hasArchives).help("Lock Archiver") }
+                Button("Settings", systemImage: "gearshape") { model.show(.settings) }.help("Settings")
             }
+        }
+    }
+
+    private var overview: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if !model.ready.isEmpty {
+                    if let new = model.updates.found {
+                        Notice(symbol: "arrow.down.circle", title: "Version \(new.version) is available", detail: "You have \(AppVersion.current). The page says what changed.") { Link("See What's New", destination: new.page).buttonStyle(.bordered) }
+                    }
+                    ForEach(running) { kind in
+                        Notice(symbol: "exclamationmark.2", title: "\(kind.oldName) is still running", detail: "Archiver looks after this archive now. Turn off Start at login in \(kind.oldName), then quit it.") { EmptyView() }
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) { ForEach(model.sections, id: \.kind) { AppletCard(section: $0) } }
+                if model.hasInsights { InsightsCard() }
+                if !model.ready.isEmpty { FlowStrip() }
+            }
+            .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 28).frame(maxWidth: 960, alignment: .leading).frame(maxWidth: .infinity)
         }
     }
 }
 
+/// One line that says it all, and one button for the one thing to do.
 private struct Header: View {
     @Environment(ShellModel.self) private var model
 
     var body: some View {
-        let isNew = model.ready.isEmpty && !model.needsAttention
+        let isNew = model.ready.isEmpty && !model.needsAttention, next = isNew ? nil : model.nextStep
         HStack(spacing: 14) {
-            Image(systemName: isNew ? "archivebox.fill" : model.isProtected ? "checkmark.shield.fill" : "exclamationmark.shield.fill").font(.system(size: 38))
-                .foregroundStyle(isNew ? .secondary : model.isProtected ? Color.green : .orange).accessibilityHidden(true)
+            Image(systemName: isNew ? "archivebox.fill" : next == nil ? "checkmark.shield.fill" : "exclamationmark.shield.fill").font(.system(size: 34))
+                .foregroundStyle(isNew ? .secondary : next == nil ? Color.green : .orange).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(isNew ? "Choose what to archive" : model.isProtected ? "Everything is safe" : "Not everything is safe yet").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                Text(isNew ? "Everything is encrypted and stays on this Mac." : model.isProtected ? "Archived, backed up, and you can get back in." : missing).foregroundStyle(.secondary)
+                Text(isNew ? "Choose what to keep" : next?.title ?? "Everything is safe").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                Text(isNew ? "Switch on an applet to begin." : next?.detail ?? "Kept, backed up, and up to date.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if isNew { Button("Restore from a Backup…") { model.isRestoring = true } }
+            else if let next { Button(next.button, action: next.action).controlSize(.large) }
         }
-    }
-
-    private var missing: String {
-        var parts: [String] = []
-        if model.checkProtection == .warning { parts.append("a check needs attention") }
-        if model.backupProtection == .warning { parts.append(model.places.places.isEmpty ? "there is no backup" : model.isOnlyOnThisMac ? "the only backup is on this Mac" : "not every archive has a good backup") }
-        if model.keyProtection == .warning { parts.append(model.keys.savedAt == nil ? "your recovery key is not saved" : "your recovery key needs a look") }
-        let text = parts.formatted(.list(type: .and))
-        return text.prefix(1).uppercased() + text.dropFirst() + "."
     }
 }
 
-// MARK: Archived, backed up, recoverable
-
-private struct ProtectionTiles: View {
+struct SearchField: View {
     @Environment(ShellModel.self) private var model
+    @FocusState private var isFocused: Bool
 
     var body: some View {
-        Grid(horizontalSpacing: 12) {
-            GridRow {
-                ProtectionTile(title: "Archived", symbol: "archivebox", state: model.checkProtection,
-                               value: model.isPaused ? "Checks are paused" : model.archivedThrough.map { "Up to \(Words.moment($0))" } ?? "First check pending", detail: checkDetail, help: "Check everything now") { Task { await model.checkAll() } }
-                ProtectionTile(title: "Backed up", symbol: "externaldrive", state: model.backupProtection,
-                               value: model.places.places.isEmpty ? "No backup yet" : model.backedUp == model.ready.count ? "All archives" : "\(model.backedUp) of \(model.ready.count) archives",
-                               detail: model.isWorking ? "Backing up now…" : model.newestBackup.map { "\($0.place), \(Words.moment($0.date))" } ?? "Choose a place", help: "Open backups") { model.show(.backups) }
-                ProtectionTile(title: "Recoverable", symbol: "key", state: model.keyProtection, value: keyWords.0, detail: keyWords.1, help: "Your recovery key") {
-                    model.keySheet = model.keys.state == .needsKey ? .unlock : model.keys.savedAt == nil ? .show : .test
-                }
-            }
+        @Bindable var model = model
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("Search messages, voicemails, contacts and notes", text: $model.query).textFieldStyle(.plain).font(.system(size: 16)).focused($isFocused)
+            if model.isSearching { ProgressView().controlSize(.small) }
+            if !model.query.isEmpty { Button("Clear", systemImage: "xmark.circle.fill") { model.clearSearch(); isFocused = true }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary) }
         }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var checkDetail: String {
-        if model.isChecking { return "Checking now…" }
-        if let bad = model.ready.first(where: { $0.checkTrouble != nil }) { return "\(bad.kind.title) could not be checked" }
-        return "Checks run by themselves"
-    }
-
-    private var keyWords: (String, String) {
-        let keys = model.keys
-        switch keys.state {
-        case .needsKey: return ("Key needed", "Type it in once")
-        case .failed(let text): return ("Key file problem", text)
-        case .empty: return ("No key yet", "")
-        case .open:
-            guard let saved = keys.savedAt else { return ("Key not saved", "Save it now") }
-            if keys.isTestDue() { return ("Still have your key?", "Test it, it takes a minute") }
-            return keys.testedAt.map { ("Key tested", $0.formatted(date: .abbreviated, time: .omitted)) } ?? ("Key saved", "On \(saved.formatted(date: .abbreviated, time: .omitted))")
-        }
+        .padding(.horizontal, 14).frame(height: 44).background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(isFocused ? Color.accentColor.opacity(0.6) : .clear, lineWidth: 2) }
+        .onExitCommand { model.clearSearch() }
+        .task { if model.wantsSearch { isFocused = true; model.wantsSearch = false } }
+        .onChange(of: model.wantsSearch) { if model.wantsSearch { isFocused = true; model.wantsSearch = false } }
     }
 }
 
-private struct ProtectionTile: View {
-    let title: String, symbol: String, state: ShellModel.Protection, value: String, detail: String, help: String, action: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Image(systemName: symbol).foregroundStyle(.secondary)
-                    Text(title).foregroundStyle(.secondary)
-                    Spacer()
-                    Image(systemName: state == .good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(state == .good ? .green : .orange)
-                        .accessibilityLabel(state == .good ? "Good" : "Needs attention")
-                }
-                Text(value).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.8)
-                Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            }
-            .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(.quaternary.opacity(isHovering ? 0.8 : 0.5), in: .rect(cornerRadius: 12)).contentShape(.rect)
-        }
-        .buttonStyle(.plain).onHover { isHovering = $0 }.help(help).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
-    }
-}
-
-// MARK: The archives
-
-private struct ArchiveList: View {
-    @Environment(ShellModel.self) private var model
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !model.ready.isEmpty { Text("Archives").font(.headline).accessibilityAddTraits(.isHeader) }
-            VStack(spacing: 0) {
-                ForEach(model.sections, id: \.kind) { s in
-                    ArchiveRow(section: s)
-                    if s.kind != model.sections.last?.kind { Divider().padding(.leading, 66) }
-                }
-            }
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
-        }
-    }
-}
-
-private struct ArchiveRow: View {
+private struct AppletCard: View {
     let section: any ArchiveSection
     @Environment(ShellModel.self) private var model
     @State private var isHovering = false
@@ -160,112 +105,121 @@ private struct ArchiveRow: View {
     var body: some View {
         let kind = section.kind
         Button { model.show(.archive(kind)) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: kind.symbol).font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
-                    .frame(width: 38, height: 38).background(kind.tint.gradient, in: .rect(cornerRadius: 9)).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(kind.title).font(.title3.weight(.semibold))
-                    Text(detail).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    AppletIcon(kind: kind, size: 36)
+                    Text(kind.title).font(.title3.bold())
+                    Spacer()
+                    status
                 }
-                Spacer(minLength: 12)
-                status
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary).accessibilityHidden(true)
+                content.frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
             }
-            .padding(.horizontal, 14).padding(.vertical, 11).background(isHovering ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear)).contentShape(.rect)
+            .padding(16).background(.quaternary.opacity(isHovering ? 0.8 : 0.5), in: .rect(cornerRadius: 14)).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isHovering = $0 }.accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
 
-    private var detail: String {
+    @ViewBuilder private var status: some View {
         switch section.state {
-        case .ready: section.facts.map { "\($0.value) \($0.label)" }.joined(separator: ", ")
-        case .setup(let found): found ? "\(section.kind.oldName) already has an archive on this Mac" : section.kind.summary
-        case .starting: "Opening…"
-        case .needsKey: "Needs its recovery key"
-        case .failed(let text): text
+        case .ready:
+            if section.isChecking { ProgressView().controlSize(.small) }
+            else if section.checkTrouble != nil { Label("Needs attention", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout) }
+            else if let n = model.activity[section.kind]?.week, n > 0 { Text("+\(n.formatted()) this week").font(.callout).foregroundStyle(.secondary) }
+        case .setup(let found): Text(found ? "Continue" : "Turn On").fontWeight(.medium).foregroundStyle(.tint)
+        case .starting: ProgressView().controlSize(.small)
+        case .needsKey, .failed: Label("Needs attention", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
         }
     }
 
-    @ViewBuilder private var status: some View {
+    @ViewBuilder private var content: some View {
         switch section.state {
-        case .setup(let found): Text(found ? "Continue It" : "Set Up").fontWeight(.medium).foregroundStyle(.tint)
-        case .starting: ProgressView().controlSize(.small)
-        case .needsKey, .failed: Label("Needs attention", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         case .ready:
-            if section.isChecking { Text("Checking…").foregroundStyle(.secondary) }
-            else if section.checkTrouble != nil { Label("Check failed", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-            else if model.backupProtection(section) == .good { Label("Backed up", systemImage: "checkmark.shield").foregroundStyle(.green) }
-            else { Label(model.backupTrouble(section) ?? "", systemImage: "exclamationmark.shield").foregroundStyle(.orange) }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .bottom, spacing: 16) {
+                    if let first = section.facts.first {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(first.value).font(.system(size: 30, weight: .bold)).monospacedDigit()
+                            Text(([first.label] + section.facts.dropFirst().filter { $0.value != "0" }.map { "\($0.value) \($0.label)" }).joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if let a = model.activity[section.kind], !a.isEmpty { Sparkline(activity: a, color: section.kind.tint).frame(width: 110, height: 34) }
+                }
+                if let l = model.latest[section.kind] {
+                    HStack(spacing: 6) { Text(l.text).fontWeight(.medium); Text(l.detail.replacingOccurrences(of: "\n", with: " ")).foregroundStyle(.secondary) }.font(.callout).lineLimit(1)
+                }
+            }
+        case .setup(let found): Text(found ? "\(section.kind.oldName) already has an archive on this Mac." : section.kind.keeps.joined(separator: "\n")).font(.callout).foregroundStyle(.secondary)
+        case .starting: EmptyView()
+        case .needsKey: Text("Needs its recovery key.").foregroundStyle(.secondary)
+        case .failed(let text): Text(text).font(.callout).foregroundStyle(.secondary).lineLimit(4)
         }
     }
 }
 
-private struct InsightsRow: View {
+/// Twelve months at a glance. The numbers are in Insights.
+private struct Sparkline: View {
+    let activity: Activity, color: Color
+    var body: some View {
+        Chart(Array(activity.months.enumerated()), id: \.offset) { n, v in
+            BarMark(x: .value("Month", n), y: .value("Count", v), width: .fixed(6)).foregroundStyle(color.opacity(n == 11 ? 1 : 0.5)).cornerRadius(1.5)
+        }
+        .chartXAxis(.hidden).chartYAxis(.hidden).chartXScale(domain: -0.5...11.5)
+        .accessibilityElement().accessibilityLabel("The last twelve months").accessibilityValue(activity.months.map(String.init).joined(separator: ", "))
+    }
+}
+
+private struct InsightsCard: View {
     @Environment(ShellModel.self) private var model
     @State private var isHovering = false
 
     var body: some View {
         Button { model.show(.insights) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 17, weight: .medium)).foregroundStyle(.white)
-                    .frame(width: 38, height: 38).background(Color.indigo.gradient, in: .rect(cornerRadius: 9)).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Insights").font(.title3.weight(.semibold))
-                    Text("People and trends across your archives").foregroundStyle(.secondary)
+            HStack(spacing: 24) {
+                HStack(spacing: 12) {
+                    Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 16, weight: .medium)).foregroundStyle(.white).frame(width: 36, height: 36).background(Color.indigo.gradient, in: .rect(cornerRadius: 9)).accessibilityHidden(true)
+                    Text("Insights").font(.title3.bold())
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                ForEach(model.insights.highlights) { h in
+                    VStack(alignment: .leading, spacing: 0) { Text(h.value).font(.headline).lineLimit(1); Text(h.label).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                }
+                if model.insights.highlights.isEmpty { Text("People and trends across your applets").foregroundStyle(.secondary) }
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary).accessibilityHidden(true)
             }
-            .padding(.horizontal, 14).padding(.vertical, 11).background(.quaternary.opacity(isHovering ? 0.8 : 0.5), in: .rect(cornerRadius: 12)).contentShape(.rect)
+            .padding(16).background(.quaternary.opacity(isHovering ? 0.8 : 0.5), in: .rect(cornerRadius: 14)).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isHovering = $0 }.accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
 }
 
-// MARK: Lately
-
-private struct Lately: View {
+/// How it works and how it is doing, in one picture: read, backed up, locked.
+private struct FlowStrip: View {
     @Environment(ShellModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Lately").font(.headline).accessibilityAddTraits(.isHeader)
-            VStack(spacing: 0) {
-                ForEach(model.latest) { item in
-                    Button { model.show(.archive(item.kind)) } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: item.symbol).foregroundStyle(item.kind.tint).frame(width: 24).accessibilityLabel(item.kind.title)
-                            Text(item.text).fontWeight(.medium).lineLimit(1).layoutPriority(1)
-                            Text(item.detail.replacingOccurrences(of: "\n", with: " ")).foregroundStyle(.secondary).lineLimit(1)
-                            Spacer(minLength: 8)
-                            Text(Words.moment(item.date)).foregroundStyle(.tertiary).monospacedDigit().lineLimit(1).fixedSize()
-                        }
-                        .padding(.horizontal, 14).padding(.vertical, 9).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    if item.id != model.latest.last?.id { Divider().padding(.leading, 50) }
-                }
-            }
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
+        HStack(spacing: 10) {
+            step("arrow.down.circle", "Reads your apps", model.isPaused ? "Paused" : model.archivedThrough.map { "Up to \(Words.moment($0))" } ?? "First check running", model.checkProtection) { Task { await model.checkAll() } }
+            arrow
+            step("externaldrive", "Backs up", model.isWorking ? "Backing up now" : model.newestBackup.map { "\($0.place), \(Words.moment($0.date))" } ?? "No backup yet", model.backupProtection) { model.show(.backups) }
+            arrow
+            step(model.security.symbol, "Security", model.security.title, model.keyProtection) { model.show(.settings) }
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
-}
 
-private struct Notices: View {
-    let running: [ArchiveKind]
-    @Environment(ShellModel.self) private var model
-
-    var body: some View {
-        VStack(spacing: 8) {
-            if let new = model.updates.found {
-                Notice(symbol: "arrow.down.circle", title: "Version \(new.version) is available", detail: "You have \(AppVersion.current). The page says what changed.") {
-                    Link("See What's New", destination: new.page).buttonStyle(.bordered)
-                }
+    private var arrow: some View { Image(systemName: "arrow.right").foregroundStyle(.tertiary).accessibilityHidden(true) }
+    private func step(_ symbol: String, _ title: String, _ detail: String, _ state: ShellModel.Protection, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(.secondary).frame(width: 24)
+                VStack(alignment: .leading, spacing: 1) { Text(title).fontWeight(.medium); Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                Spacer(minLength: 0)
+                if state == .warning { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Needs attention") }
             }
-            ForEach(running) { kind in
-                Notice(symbol: "exclamationmark.2", title: "\(kind.oldName) is still running", detail: "Archiver looks after this archive now. Turn off Start at login in \(kind.oldName), then quit it.") { EmptyView() }
-            }
+            .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 12)).contentShape(.rect)
         }
+        .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
     }
 }
 
@@ -276,10 +230,7 @@ private struct Notice<Action: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).font(.title3).foregroundStyle(.orange).frame(width: 26).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).fontWeight(.medium)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
-            }
+            VStack(alignment: .leading, spacing: 1) { Text(title).fontWeight(.medium); Text(detail).font(.callout).foregroundStyle(.secondary) }
             Spacer()
             action
         }
