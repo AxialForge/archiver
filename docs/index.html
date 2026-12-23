@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Archiver for Mac: deleted there, kept here</title>
-<meta name="description" content="A free Mac app that keeps your messages, voicemails, contacts and notes, also after they are deleted or changed. Everything stays on your Mac.">
+<meta name="description" content="A free Mac app that keeps your messages, calls, voicemails, contacts, notes and calendar, also after they are deleted or changed. Everything stays on your Mac.">
 <meta property="og:title" content="Archiver for Mac: deleted there, kept here">
-<meta property="og:description" content="Keeps your messages, voicemails, contacts and notes, also after they are deleted or changed. Everything stays on your Mac.">
+<meta property="og:description" content="Keeps your messages, calls, voicemails, contacts, notes and calendar, also after they are deleted or changed. Everything stays on your Mac.">
 <meta property="og:image" content="https://axialforge.github.io/archiver/images/site/home.jpg">
 <meta property="og:type" content="website">
 <link rel="icon" href="images/favicon-64.png" type="image/png">
@@ -14,7 +14,7 @@
 :root{
   --paper:#f4f6fa; --card:#ffffff; --ink:#1b2740; --soft:#53607a; --line:#d5dbe7; --navy:#22375c; --link:#1f57b8;
   --kraft:#dcae6e; --kraft-lit:#efca92; --kraft-deep:#b17f42;
-  --green:#2c7a41; --blue:#2160c0; --brown:#7b5a3e; --orange:#b1540e; --indigo:#4b47b5;
+  --green:#2c7a41; --blue:#2160c0; --brown:#7b5a3e; --orange:#b1540e; --teal:#0f6f7d; --red:#b8322f; --indigo:#4b47b5;
   --round:ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;
 }
 @media (prefers-color-scheme:dark){:root{--paper:#17223a;--card:#1f2c48;--ink:#eef2fa;--soft:#b0bcd4;--line:#35456a;--navy:#0f192d;--link:#9cc0ff}}
@@ -49,7 +49,7 @@ nav a{color:var(--soft);text-decoration:none;font-size:.95rem;white-space:nowrap
 .box a:hover .file,.box a:focus-visible .file{transform:translateY(-26px)}
 .box a:focus-visible{outline:none}.box a:focus-visible .body{stroke:#fff;stroke-width:4}
 .box text{font:700 16px var(--round);fill:#fff}
-@media (prefers-reduced-motion:no-preference){.box .rise{animation:rise .7s cubic-bezier(.2,.9,.3,1.1) backwards}.r2{animation-delay:.1s!important}.r3{animation-delay:.2s!important}.r4{animation-delay:.3s!important}@keyframes rise{from{transform:translateY(190px)}}}
+@media (prefers-reduced-motion:no-preference){.box .rise{animation:rise .7s cubic-bezier(.2,.9,.3,1.1) backwards}.r2{animation-delay:.1s!important}.r3{animation-delay:.2s!important}.r4{animation-delay:.3s!important}.r5{animation-delay:.4s!important}.r6{animation-delay:.5s!important}@keyframes rise{from{transform:translateY(190px)}}}
 
 .shot{border-radius:11px;box-shadow:0 0 0 1px rgb(20 35 70/.14),0 18px 44px -14px rgb(20 35 70/.4);background:#efedee;width:100%}
 .crop{aspect-ratio:1200/430;object-fit:cover;object-position:top}
@@ -130,15 +130,17 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
 <div class="hero" id="top"><div class="wrap">
   <div class="say">
     <h1>Deleted there, kept here</h1>
-    <p class="lede">Archiver is a free Mac app that remembers your messages, voicemails, contacts and notes, also after they are deleted or changed. Everything stays on your Mac.</p>
+    <p class="lede">Archiver is a free Mac app that remembers your messages, calls, voicemails, contacts, notes and calendar, also after they are deleted or changed. Everything stays on your Mac.</p>
     <a class="btn" href="https://github.com/AxialForge/archiver/releases/latest/download/Archiver.dmg">Download for Mac</a>
-    <p class="fine">Version 0.3.0, a beta. Needs macOS 14.4 or later. 13 MB.</p>
+    <p class="fine">Version 0.4.0, a beta. Needs macOS 14.4 or later. 15 MB.</p>
   </div>
-  <svg class="box" viewBox="0 0 560 470" role="group" aria-label="A box with four folders. Choose one to read about it.">
-    <g class="rise"><a href="#messages" aria-label="Messages"><g class="file"><path class="body" fill="#3f9d57" d="M56 470V104q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="70" y="117">Messages</text></g></a></g>
-    <g class="rise r2"><a href="#voicemail" aria-label="Voicemail"><g class="file"><path class="body" fill="#3b7fe0" d="M158 470V72q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="172" y="85">Voicemail</text></g></a></g>
-    <g class="rise r3"><a href="#contacts" aria-label="Contacts"><g class="file"><path class="body" fill="#9a7351" d="M260 470V122q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="274" y="135">Contacts</text></g></a></g>
-    <g class="rise r4"><a href="#notes" aria-label="Notes"><g class="file"><path class="body" fill="#d9792b" d="M362 470V44q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="376" y="57">Notes</text></g></a></g>
+  <svg class="box" viewBox="0 0 560 470" role="group" aria-label="A box with six folders. Choose one to read about it.">
+    <g class="rise"><a href="#messages" aria-label="Messages"><g class="file"><path class="body" fill="#3f9d57" stroke="#22375c" stroke-width="2" d="M50 470V66q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="64" y="79">Messages</text></g></a></g>
+    <g class="rise r2"><a href="#calls" aria-label="Calls"><g class="file"><path class="body" fill="#23899a" stroke="#22375c" stroke-width="2" d="M188 470V44q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="202" y="57">Calls</text></g></a></g>
+    <g class="rise r3"><a href="#voicemail" aria-label="Voicemail"><g class="file"><path class="body" fill="#3b7fe0" stroke="#22375c" stroke-width="2" d="M330 470V76q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="344" y="89">Voicemail</text></g></a></g>
+    <g class="rise r4"><a href="#contacts" aria-label="Contacts"><g class="file"><path class="body" fill="#9a7351" stroke="#22375c" stroke-width="2" d="M84 470V158q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="98" y="171">Contacts</text></g></a></g>
+    <g class="rise r5"><a href="#notes" aria-label="Notes"><g class="file"><path class="body" fill="#d9792b" stroke="#22375c" stroke-width="2" d="M222 470V136q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="236" y="149">Notes</text></g></a></g>
+    <g class="rise r6"><a href="#calendar" aria-label="Calendar"><g class="file"><path class="body" fill="#d64a46" stroke="#22375c" stroke-width="2" d="M362 470V168q0-14 14-14h70q12 0 15 11l5 17h30q14 0 14 14V470z"/><text x="376" y="181">Calendar</text></g></a></g>
     <path fill="#dcae6e" d="M44 300h472v170H44z"/><path fill="#b17f42" opacity=".45" d="M44 300h472v14H44z"/>
     <rect x="26" y="250" width="508" height="54" rx="12" fill="#efca92"/><rect x="26" y="292" width="508" height="12" rx="6" fill="#c8965a" opacity=".55"/>
     <rect x="222" y="352" width="116" height="30" rx="15" fill="#7d5526"/>
@@ -149,7 +151,7 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
   <h2>How it works</h2>
   <p class="lede">You switch it on once. After that it runs from the menu bar and looks for anything new every 15 minutes.</p>
   <div class="flow">
-    <div class="stop"><h3>Apple's apps</h3><p>Messages, Phone, Contacts, Notes and Voice Memos. Archiver only reads them. It never changes them.</p></div>
+    <div class="stop"><h3>Apple's apps</h3><p>Messages, Phone, Contacts, Notes, Voice Memos, Calendar and Reminders. Archiver only reads them. It never changes them.</p></div>
     <div class="go"><svg width="44" height="20" viewBox="0 0 44 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h38M32 3l8 7-8 7"/></svg>reads</div>
     <div class="stop kept"><h3>Archiver</h3><p>Adds what is new and keeps what was there before. When something disappears from Apple's app, it stays here.</p></div>
     <div class="go"><svg width="44" height="20" viewBox="0 0 44 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h38M32 3l8 7-8 7"/></svg>backs up</div>
@@ -161,18 +163,23 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
 <section id="home"><div class="wrap">
   <h2>Home tells you if everything is safe</h2>
   <p class="lede">The line at the top says all is well, or names the one thing to do next. Below it are your applets, with how much each one keeps and what came in this week.</p>
-  <img class="shot" src="images/site/home.jpg" width="1200" height="820" alt="The home screen. It says Everything is safe, has a search field, four cards for Messages, Voicemail, Contacts and Notes, a row for Insights, and a strip with reading, backup and security.">
+  <img class="shot" src="images/site/home.jpg" width="1200" height="820" alt="The home screen. It says Everything is safe, has a search field, six cards for Messages, Calls, Voicemail, Contacts, Notes and Calendar, and a row for Insights.">
 </div></section>
 
 <section id="search"><div class="wrap">
   <h2>One search for all of it</h2>
-  <p class="lede">Type a name, a number or any words. The results are grouped by applet, and a click opens the exact message, voicemail, card or note. Old phone numbers and earlier versions are found too.</p>
-  <img class="shot" loading="lazy" src="images/site/search.jpg" width="1200" height="820" alt="Search results grouped under Messages, Voicemail, Contacts and Notes, with the matching letters in bold.">
+  <p class="lede">Type a name, a number or any words. The results are grouped by applet, and a click opens the exact message, call, voicemail, card, note or event. Old phone numbers and earlier versions are found too.</p>
+  <img class="shot" loading="lazy" src="images/site/search.jpg" width="1200" height="820" alt="Search results grouped under Messages, Voicemail, Contacts, Notes and Calendar, with the matching letters in bold.">
+  <div class="facts">
+    <div><h3>Words inside pictures</h3><p>Photos and scans in Messages and Notes are read too, so you can find a receipt by what is printed on it.</p></div>
+    <div><h3>Words in recordings</h3><p>Audio messages and voice memos are written out, so you can search what was said. This needs macOS 26.</p></div>
+  </div>
+  <p class="note">macOS does the reading on your Mac, while it is on power. The first round can take hours. You can turn it off in Settings, which also deletes the words it found.</p>
 </div></section>
 
 <div class="files" id="applets"><div class="wrap">
-  <h2>The four applets</h2>
-  <p class="lede" style="margin-top:14px">Use one or all four. Each has an overview, its lists and its own settings, so when you know one, you know them all.</p>
+  <h2>The six applets</h2>
+  <p class="lede" style="margin-top:14px">Use one or all of them. Each has an overview, its lists and its own settings, so when you know one, you know them all.</p>
 
   <article class="folder" id="messages" style="--c:var(--green)"><div class="tab">Messages</div><div class="sheet"><div class="in">
     <h2>Every chat, with what was taken back</h2>
@@ -180,15 +187,16 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <div class="views" data-tabs="Messages screens">
       <figure data-name="Conversations"><img class="shot" loading="lazy" src="images/site/messages.jpg" width="1200" height="820" alt="A chat in Archiver. One message is marked Edited, one says deleted from Messages, kept here, and one says unsent before it was archived."><figcaption>A chat with an edited message, a deleted one that was kept, and one that was unsent too soon to be saved.</figcaption></figure>
       <figure data-name="Service numbers"><img class="shot" loading="lazy" src="images/site/services.jpg" width="1200" height="820" alt="Service numbers sorted into Codes, Money, Deliveries, Appointments, Offers and Other Services. A number shared by Shoply and Rideo is open."><figcaption>Short numbers with names instead of digits. This one is shared by two companies.</figcaption></figure>
+      <figure data-name="Group chat"><img class="shot" loading="lazy" src="images/site/group.jpg" width="1200" height="820" alt="A group chat with reactions on the messages, and lines that say who named the conversation, who was added, who was removed and who left."><figcaption>Reactions sit on the message, and the chat says who joined and who left.</figcaption></figure>
+      <figure data-name="Large files"><img class="shot" loading="lazy" src="images/site/large.jpg" width="1200" height="820" alt="Large Files. It says 31 MB can be deleted from Messages, and lists two files with a green shield."><figcaption>A green shield means the file is kept here and in a checked backup.</figcaption></figure>
       <figure data-name="Overview"><img class="shot" loading="lazy" src="images/site/messages-overview.jpg" width="1200" height="820" alt="The overview of Messages with counts of messages, media files, calls and deleted messages, and a list of things worth a look."><figcaption>The overview: what is kept, and what is worth a look.</figcaption></figure>
-      <figure data-name="Calls"><img class="shot" loading="lazy" src="images/site/calls.jpg" width="1200" height="820" alt="The call log as a table with number, direction, date, length and result."><figcaption>The call log, which you can sort, filter and search.</figcaption></figure>
     </div>
     <dl class="parts">
       <div><dt>Conversations</dt><dd>Chats with their photos, reactions, replies and earlier wordings.</dd></div>
-      <div><dt>Calls</dt><dd>Phone and FaceTime calls, with who, when, how long, and whether they were answered.</dd></div>
       <div><dt>Media</dt><dd>Every photo, video, recording and file in one grid.</dd></div>
+      <div><dt>Large files</dt><dd>The biggest ones, and which are safe to delete from Messages to free up space. Archiver never deletes them there itself.</dd></div>
       <div><dt>Merge</dt><dd>Joins the chats of one person who writes from a number and an email address. You decide, and you can separate them again.</dd></div>
-      <div><dt>Service numbers</dt><dd>Numbers that send codes, bills, deliveries, reminders and offers are sorted by themselves, and can be kept out of your conversations.</dd></div>
+      <div><dt>Service numbers</dt><dd>Numbers that send codes, bills, deliveries, reminders and offers are sorted by themselves, and can be kept out of your conversations. You can rename one or move it to another group.</dd></div>
       <div><dt>Categories</dt><dd>Personal, Work, Services and Security, or your own. Spam is kept apart.</dd></div>
       <div><dt>Export</dt><dd>One chat or everything, to read without Archiver. Exports are not encrypted.</dd></div>
     </dl>
@@ -196,7 +204,22 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <p class="note">Only want this? <a href="https://axialforge.github.io/message-archiver/">Message Archiver</a> does it as an app of its own, without the Service Numbers list.</p>
   </div></div></article>
 
-  <article class="folder" id="voicemail" style="--c:var(--blue);--at:min(24%,240px)"><div class="tab">Voicemail</div><div class="sheet"><div class="in">
+  <article class="folder" id="calls" style="--c:var(--teal);--at:min(14%,140px)"><div class="tab">Calls</div><div class="sheet"><div class="in">
+    <h2>Every call, long after macOS forgets it</h2>
+    <p class="lede">Phone and FaceTime calls, with who, when, how long, and whether they were answered. It comes with Messages, so there is nothing extra to set up.</p>
+    <div class="views" data-tabs="Calls screens">
+      <figure data-name="Overview"><img class="shot" loading="lazy" src="images/site/calls-overview.jpg" width="1200" height="820" alt="The overview of Calls with counts, the people with the most time on calls this year, and recent calls."><figcaption>The overview: who you talk to most, and what came in lately.</figcaption></figure>
+      <figure data-name="All calls"><img class="shot" loading="lazy" src="images/site/calls.jpg" width="1200" height="820" alt="All calls as a table with number, type, direction, date, length, result and category."><figcaption>The whole list, which you can sort, filter and search.</figcaption></figure>
+    </div>
+    <dl class="parts">
+      <div><dt>All Calls</dt><dd>Everything in one table. Double-click a call to open the chat with that person.</dd></div>
+      <div><dt>Missed</dt><dd>Only the calls that nobody answered.</dd></div>
+      <div><dt>Phone and FaceTime</dt><dd>Each kind on its own.</dd></div>
+      <div><dt>Spam</dt><dd>Kept, but out of the way until you ask for it.</dd></div>
+    </dl>
+  </div></div></article>
+
+  <article class="folder" id="voicemail" style="--c:var(--blue);--at:min(28%,280px)"><div class="tab">Voicemail</div><div class="sheet"><div class="in">
     <h2>The voices you want to keep</h2>
     <p class="lede">Every recording from the Mac's Phone app, with its words next to it. If a voicemail came without a transcript, your Mac can write one.</p>
     <img class="shot" loading="lazy" src="images/site/voicemail.jpg" width="1200" height="820" alt="A voicemail with a player, its transcript, and three green checks under the words Safe to delete for good.">
@@ -212,7 +235,7 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <p class="note">Needs a macOS whose Phone app has voicemail: macOS 26 or later.</p>
   </div></div></article>
 
-  <article class="folder" id="contacts" style="--c:var(--brown);--at:min(48%,480px)"><div class="tab">Contacts</div><div class="sheet"><div class="in">
+  <article class="folder" id="contacts" style="--c:var(--brown);--at:min(42%,430px)"><div class="tab">Contacts</div><div class="sheet"><div class="in">
     <h2>Every number they ever had</h2>
     <p class="lede">Each card, with its earlier numbers, addresses, names and photos. People you delete stay here, with their whole card.</p>
     <div class="views" data-tabs="Contacts screens">
@@ -228,7 +251,7 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <p class="note">Only want this? <a href="https://axialforge.github.io/contacts-archiver/">Contacts Archiver</a> does it as an app of its own.</p>
   </div></div></article>
 
-  <article class="folder" id="notes" style="--c:var(--orange);--at:min(72%,720px)"><div class="tab">Notes</div><div class="sheet"><div class="in">
+  <article class="folder" id="notes" style="--c:var(--orange);--at:min(57%,580px)"><div class="tab">Notes</div><div class="sheet"><div class="in">
     <h2>A note, and what it said before</h2>
     <p class="lede">Apple Notes keeps the latest version. Archiver keeps each one it sees, with tables, pictures, scans and drawings. Voice Memos are kept too.</p>
     <div class="views" data-tabs="Notes screens">
@@ -244,11 +267,24 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <p class="note">Only want this? <a href="https://axialforge.github.io/notes-archiver/">Notes Archiver</a> does it as an app of its own.</p>
     <p class="note">Notes you locked in Apple Notes stay locked. Archiver keeps that they exist, but cannot read them.</p>
   </div></div></article>
+
+  <article class="folder" id="calendar" style="--c:var(--red);--at:min(72%,730px)"><div class="tab">Calendar</div><div class="sheet"><div class="in">
+    <h2>The plan, and what it was before</h2>
+    <p class="lede">Events and reminders from Apple's Calendar and Reminders, with each earlier time, place and title, and the ones that you or others deleted.</p>
+    <img class="shot" loading="lazy" src="images/site/calendar.jpg" width="1200" height="820" alt="A list of events. Weekend at the lake is open, with a timeline that says its time was changed.">
+    <dl class="parts">
+      <div><dt>Events</dt><dd>Coming up, repeating and past, each with a timeline of what changed.</dd></div>
+      <div><dt>Reminders</dt><dd>Open and completed ones, with their earlier wording.</dd></div>
+      <div><dt>Deleted</dt><dd>What is no longer in Apple's apps, whoever removed it.</dd></div>
+      <div><dt>Save a copy</dt><dd>Saves any version of an event as a file that other calendars can read.</dd></div>
+    </dl>
+    <p class="note">This applet is brand new, and has only been tested with made-up calendars. Deleting a single date of a repeating event is not noticed yet.</p>
+  </div></div></article>
 </div></div>
 
 <section id="single"><div class="wrap">
   <h2>Only want one of them?</h2>
-  <p class="lede">Each applet is also a small app of its own, free and open source too.</p>
+  <p class="lede">Four of the applets are also small apps of their own, free and open source too. Calls are part of Message Archiver.</p>
   <ul class="apps">
     <li><img src="images/message-archiver.png" width="56" height="56" alt="" loading="lazy"><div><h3>Message Archiver</h3><p>Chats, photos, files and the call log.</p>
       <p class="links"><a href="https://github.com/AxialForge/message-archiver/releases/latest/download/MessageArchiver.dmg">Download Message Archiver</a> (5 MB)<br><a href="https://axialforge.github.io/message-archiver/" aria-label="Message Archiver website">Website</a> <a href="https://github.com/AxialForge/message-archiver" aria-label="Message Archiver on GitHub">GitHub</a></p></div></li>
@@ -259,7 +295,7 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <li><img src="images/notes-archiver.png" width="56" height="56" alt="" loading="lazy"><div><h3>Notes Archiver</h3><p>Notes with their history, and Voice Memos.</p>
       <p class="links"><a href="https://github.com/AxialForge/notes-archiver/releases/latest/download/NotesArchiver.dmg">Download Notes Archiver</a> (4 MB)<br><a href="https://axialforge.github.io/notes-archiver/" aria-label="Notes Archiver website">Website</a> <a href="https://github.com/AxialForge/notes-archiver" aria-label="Notes Archiver on GitHub">GitHub</a></p></div></li>
   </ul>
-  <p class="note">Search across everything, Insights and the single backup are only in Archiver. You can start with one app and move later: Archiver finds its archive and continues it. Use one or the other for the same archive, not both.</p>
+  <p class="note">Calendar, search across everything, Insights and the single backup are only in Archiver. You can start with one app and move later: Archiver finds its archive and continues it. Use one or the other for the same archive, not both.</p>
 </div></section>
 
 <section id="insights" style="--c:var(--indigo)"><div class="wrap">
@@ -275,12 +311,14 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
 <section id="backup"><div class="wrap">
   <h2>One backup, with everything in it</h2>
   <p class="lede">Choose a drive, a network share or iCloud Drive. Archiver makes one folder there and keeps it up to date by itself.</p>
-  <img class="shot crop" loading="lazy" src="images/site/backup.jpg" width="1200" height="430" alt="The backup screen. Everything is backed up to Backup Drive, and an earlier day can be brought back for each applet.">
+  <img class="shot crop" loading="lazy" src="images/site/backup.jpg" width="1200" height="430" alt="The backup screen. Everything is backed up to Backup Drive, a restore test found that everything came back, and an earlier day can be brought back for each applet.">
   <div class="facts">
     <div><h3>Checked, not assumed</h3><p>Every new file is read back after it is copied. A drive is read completely once a week, and damaged files are replaced.</p></div>
+    <div><h3>Tried out, once a month</h3><p>Archiver brings the backup back into a temporary folder and compares it, so you know that it works before you need it. You can also start this test yourself.</p></div>
     <div><h3>Go back to an earlier day</h3><p>It keeps 7 daily, 4 weekly and 12 monthly restore points. You can bring back one applet as it was, and the current one is kept.</p></div>
     <div><h3>A new Mac</h3><p>Install Archiver, choose "I have a backup", and everything comes back with its history.</p></div>
     <div><h3>Two places are better</h3><p>Add a second one, for example iCloud Drive next to a drive at home, so one accident cannot take both.</p></div>
+    <div><h3>A word about cloud drives</h3><p>Without full encryption, whoever gets into your cloud drive can read the backup. Home tells you if that is the case.</p></div>
   </div>
 </div></section>
 
@@ -311,18 +349,18 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <li><h3>Where to back up</h3><p>A drive or iCloud Drive. You can also do this later.</p></li>
   </ol>
   <div class="shots2">
-    <figure><img class="shot" loading="lazy" src="images/site/welcome.jpg" width="1200" height="820" alt="The first screen of Archiver with its icon and the four applets."></figure>
-    <figure><img class="shot" loading="lazy" src="images/site/choose.jpg" width="1200" height="820" alt="Choosing which applets to switch on, with Full Disk Access allowed."></figure>
+    <figure><img class="shot" loading="lazy" src="images/site/welcome.jpg" width="1200" height="820" alt="The first screen of Archiver with its icon and the six applets."></figure>
+    <figure><img class="shot" loading="lazy" src="images/site/choose.jpg" width="1200" height="820" alt="Choosing which applets to switch on, with the permissions they need below."></figure>
   </div>
 </div></section>
 
 <section id="settings"><div class="wrap">
   <h2>Settings and the menu bar</h2>
   <div class="facts" style="margin-top:28px">
-    <div><h3>For the whole app</h3><p>Light or dark, the security level, when it locks, your recovery key, start at login, and whether to look for new versions.</p></div>
+    <div><h3>For the whole app</h3><p>Light or dark, the security level, when it locks, your recovery key, start at login, search inside pictures and recordings, and whether to look for new versions.</p></div>
     <div><h3>For each applet</h3><p>How often it checks, when to remind you that no check has run, and whether large files are copied on battery.</p></div>
     <div><h3>In the menu bar</h3><p>Shows how each applet is doing. Check now, pause, or open Archiver from there. Closing the window does not stop it. Quitting does.</p></div>
-    <div><h3>From the keyboard</h3><p>⌘0 opens Home, ⌘1 to ⌘4 the applets, ⌘5 the backup and ⌘6 Insights. ⇧⌘F searches everything, and ⌘L locks.</p></div>
+    <div><h3>From the keyboard</h3><p>⌘0 opens Home, ⌘1 to ⌘4 Messages, Voicemail, Contacts and Notes, ⌘5 the backup, ⌘6 Insights, ⌘7 Calls and ⌘8 Calendar. ⇧⌘F searches everything, and ⌘L locks.</p></div>
   </div>
 </div></section>
 
@@ -332,7 +370,7 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
   <div>
     <div class="mac"><p>Stays on your Mac</p>
       <div class="split">
-        <div class="stop"><h3>What it reads</h3><p>Only for the applets you switch on: the Messages history and call log, voicemails, contacts, notes and voice memos.</p></div>
+        <div class="stop"><h3>What it reads</h3><p>Only for the applets you switch on: the Messages history and call log, voicemails, contacts, notes, voice memos, events and reminders.</p></div>
         <div class="stop kept"><h3>What it stores</h3><p>An archive for each applet, the keys to them, and your settings, in Archiver's own folder and the Mac's Keychain.</p></div>
       </div>
     </div>
@@ -343,6 +381,7 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
     <div><h3>Encryption</h3><p>The archives are encrypted with AES-256. With full encryption the keys are sealed too. With None and App lock the keys lie next to the archives, so whoever has the files can read them.</p></div>
     <div><h3>What is not encrypted</h3><p>Exports, and Apple's own data on your Mac. Turn on FileVault to protect that. A backup that is encrypted still shows file names, sizes and dates.</p></div>
     <div><h3>Transcripts</h3><p>Missing voicemail transcripts are written on your Mac, by the speech model that is part of macOS. No recording is sent anywhere.</p></div>
+    <div><h3>Words in pictures and recordings</h3><p>macOS reads them on your Mac too. They are kept in encrypted files that are not part of the backup, and are deleted when you turn this search off.</p></div>
     <div><h3>Deleting it all</h3><p>Deleting the app keeps your archives. To remove them too, delete the folder Archiver in Library, Application Support, and your backup folder.</p></div>
     <div><h3>Other people</h3><p>Your chats and contacts are about other people as well. Archiver keeps what they deleted or unsent if it saw it first. Think of them before you share an export.</p></div>
     <div><h3>Check it yourself</h3><p>The source code is public: <a href="https://github.com/AxialForge/archiver">github.com/AxialForge/archiver</a>. The details are in the <a href="https://github.com/AxialForge/archiver/blob/main/docs/Privacy.md">privacy document</a>.</p></div>
@@ -355,8 +394,9 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
   <table>
     <thead><tr><th scope="col">Permission</th><th scope="col">What it is for</th><th scope="col">When</th><th scope="col">If you say no</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Full Disk Access</th><td data-l="For">Reading messages, the call log, voicemails, notes and voice memos.</td><td data-l="When">You turn it on in System Settings during setup.</td><td data-l="If not">Messages, Voicemail and Notes cannot be used. Contacts still can.</td></tr>
+      <tr><th scope="row">Full Disk Access</th><td data-l="For">Reading messages, the call log, voicemails, notes and voice memos.</td><td data-l="When">You turn it on in System Settings during setup.</td><td data-l="If not">Messages, Voicemail and Notes cannot be used. Contacts and Calendar still can.</td></tr>
       <tr><th scope="row">Contacts</th><td data-l="For">The Contacts applet, and showing names instead of numbers elsewhere.</td><td data-l="When">macOS asks when it is first needed.</td><td data-l="If not">You see phone numbers, and Contacts cannot be used.</td></tr>
+      <tr><th scope="row">Calendars and Reminders</th><td data-l="For">The Calendar applet. macOS calls this full access. Archiver only reads.</td><td data-l="When">macOS asks when you turn on Calendar.</td><td data-l="If not">Calendar cannot be used, or leaves out the one you refused.</td></tr>
       <tr><th scope="row">Notifications</th><td data-l="For">Reminding you if no check has run for some days.</td><td data-l="When">After you set up an applet.</td><td data-l="If not">You only see it on Home and in the menu bar.</td></tr>
       <tr><th scope="row">Drives and folders</th><td data-l="For">Writing the backup to the place you chose.</td><td data-l="When">macOS may ask at the first backup there.</td><td data-l="If not">That place cannot be used for the backup.</td></tr>
       <tr><th scope="row">Touch ID or password</th><td data-l="For">Opening Archiver, showing the recovery key and exporting, if you use a lock.</td><td data-l="When">Each time it is locked. macOS does the asking, and Archiver never sees your fingerprint or password.</td><td data-l="If not">It stays locked.</td></tr>
@@ -375,7 +415,7 @@ footer{padding:30px 0 44px;color:var(--soft);font-size:.93rem}footer p{max-width
   <p class="lede">Free and open source. Signed, and notarized by Apple.</p>
   <a class="btn" href="https://github.com/AxialForge/archiver/releases/latest/download/Archiver.dmg">Download for Mac</a>
   <p class="fine">Only want one part? <a href="#single">Get a single app</a>.</p>
-  <p class="fine">Version 0.3.0. <a href="https://github.com/AxialForge/archiver/releases">All versions</a> and the <a href="https://github.com/AxialForge/archiver/blob/main/docs/Guide.md">guide</a> are on GitHub.</p>
+  <p class="fine">Version 0.4.0. <a href="https://github.com/AxialForge/archiver/releases">All versions</a> and the <a href="https://github.com/AxialForge/archiver/blob/main/docs/Guide.md">guide</a> are on GitHub.</p>
   <ul>
     <li>Open the disk image and drag Archiver to Applications. Open it from there.</li>
     <li>Needs macOS 14.4 or later, on Apple silicon or Intel. It has not been tried on Intel, or on macOS 14 and 15, yet.</li>

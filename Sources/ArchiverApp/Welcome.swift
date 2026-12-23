@@ -54,6 +54,19 @@ struct WelcomeView: View {
     }
 }
 
+/// The applets as people see them. Calls is one of its own here, although it shares the archive of Messages.
+private struct Face: Identifiable {
+    let title: String, symbol: String, tint: Color, list: String
+    var id: String { title }
+    func icon(_ size: CGFloat) -> AppletIcon { AppletIcon(symbol: symbol, tint: tint, size: size) }
+
+    static let all: [Face] = ArchiveKind.allCases.flatMap { k -> [Face] in
+        let list = switch k { case .messages: "Conversations"; case .voicemail: "Voicemails"; case .contacts: "People"; case .notes: "Notes"; case .calendar: "Events" }
+        let own = Face(title: k.title, symbol: k.symbol, tint: k.tint, list: list)
+        return k == .messages ? [own, Face(title: CallsLook.title, symbol: CallsLook.symbol, tint: CallsLook.tint, list: "All Calls")] : [own]
+    }
+}
+
 // MARK: Hello
 
 private struct Hello: View {
@@ -65,7 +78,7 @@ private struct Hello: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 128, height: 128).accessibilityHidden(true)
             Text("Archiver").font(.system(size: 40, weight: .bold)).padding(.top, 8).accessibilityAddTraits(.isHeader)
             Text("Keeps what your Mac's apps let go of.").font(.title3).foregroundStyle(.secondary).padding(.top, 4)
-            HStack(spacing: 14) { ForEach(ArchiveKind.allCases) { k in VStack(spacing: 8) { AppletIcon(kind: k, size: 52); Text(k.title).font(.callout) }.frame(width: 92) } }.padding(.top, 34)
+            HStack(spacing: 14) { ForEach(Face.all) { f in VStack(spacing: 8) { f.icon(52); Text(f.title).font(.callout) }.frame(width: 92) } }.padding(.top, 34)
             Spacer()
             Button("Get Started") { model.welcome.go(.tour) }.buttonStyle(.borderedProminent).controlSize(.extraLarge).keyboardShortcut(.defaultAction)
             HStack(spacing: 20) {
@@ -88,11 +101,11 @@ private struct Tour: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let pages = [
         TourPage(id: 0, title: "Deleted there, kept here", text: "Apple's apps show you what is there now. Archiver remembers what was.",
-                 points: ["Messages, voicemails, contacts, notes and calendar", "Also after you, or someone else, deleted or changed them", "Apple's apps are only read, never changed"]),
+                 points: ["Messages, calls, voicemails, contacts, notes and calendar", "Also after you, or someone else, deleted or changed them", "Apple's apps are only read, never changed"]),
         TourPage(id: 1, title: "How it works", text: "You switch it on once. After that it runs from the menu bar.",
                  points: ["It looks for anything new every 15 minutes", "New things are added. Nothing is ever taken out", "One backup of everything, wherever you choose"]),
-        TourPage(id: 2, title: "Five applets, one layout", text: "Each one starts with an overview, then its lists, then its settings. Know one and you know them all.",
-                 points: ["Use one, or all five", "Switch another on whenever you like", "Home shows how each one is doing"]),
+        TourPage(id: 2, title: "Six applets, one layout", text: "Each one starts with an overview, then its lists, then its settings. Know one and you know them all.",
+                 points: ["Use one, or all six", "Switch another on whenever you like", "Home shows how each one is doing"]),
         TourPage(id: 3, title: "Find anything, anywhere", text: "One search looks through all of it. Insights puts everything about a person in one timeline.",
                  points: ["Old phone numbers and earlier versions too", "Who you are in touch with, and how that changes", "Worked out on this Mac, and nowhere else"]),
     ]
@@ -183,7 +196,7 @@ private struct Scene: View {
 
     private var flow: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 10) { ForEach(ArchiveKind.allCases) { AppletIcon(kind: $0, size: 40) } }
+            HStack(spacing: 10) { ForEach(Face.all) { $0.icon(40) } }
             Text("Apple's apps").font(.callout).foregroundStyle(.secondary)
             arrow("Reads", 0)
             HStack(spacing: 12) { Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 58, height: 58); VStack(alignment: .leading) { Text("Archiver").font(.headline); Text("on this Mac").font(.callout).foregroundStyle(.secondary) } }
@@ -199,11 +212,11 @@ private struct Scene: View {
 
     private var applets: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-            ForEach(Array(ArchiveKind.allCases.enumerated()), id: \.element) { n, k in
+            ForEach(Array(Face.all.enumerated()), id: \.element.id) { n, f in
                 VStack(alignment: .leading, spacing: 8) {
-                    AppletIcon(kind: k, size: 34)
-                    Text(k.title).font(.headline)
-                    ForEach(["Overview", ["Conversations", "Voicemails", "People", "Notes", "Events"][n], "Settings"], id: \.self) { Text($0).font(.system(size: 12)).foregroundStyle(.secondary) }
+                    f.icon(34)
+                    Text(f.title).font(.headline)
+                    ForEach(["Overview", f.list, "Settings"], id: \.self) { Text($0).font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.background, in: .rect(cornerRadius: 14)).shadow(color: .black.opacity(0.1), radius: 6, y: 2)
                 .opacity(isOn ? 1 : 0).scaleEffect(isOn ? 1 : 0.92).animation(reduceMotion ? nil : .spring(duration: 0.5).delay(Double(n) * 0.1), value: isOn)
@@ -335,7 +348,7 @@ private struct AppletChoice: View {
             HStack(alignment: .top, spacing: 14) {
                 AppletIcon(kind: kind, size: 40)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(kind.title).font(.headline)
+                    Text(kind == .messages ? "Messages and Calls" : kind.title).font(.headline)
                     ForEach(kind.keeps, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                     if let problem { Text(problem).font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
                 }

@@ -2,7 +2,7 @@
 
 <img src="docs/images/icon.png" width="96" align="right" alt="Archiver icon">
 
-Archiver keeps **permanent copies of what your Mac's apps let go of**: messages, voicemails, contacts and notes. One app, one home screen, one lock. Everything stays on your Mac.
+Archiver keeps **permanent copies of what your Mac's apps let go of**: messages, calls, voicemails, contacts, notes and your calendar. One app, one home screen, one lock. Everything stays on your Mac.
 
 ![The home screen](docs/images/home.jpg)
 
@@ -38,11 +38,11 @@ Set up only the ones you want. Each is a separate encrypted archive, so one can 
 - **Three security levels:** none, app lock with Touch ID, or full encryption with one recovery key.
 
 ## Coming from the separate apps?
-Archiver does what the four separate apps do, in one. It continues your archives **without converting them**. See [moving over](docs/Guide.md#moving-over-from-the-separate-apps).
+Archiver does what the four separate apps do, and more, in one. It continues your archives **without converting them**. See [moving over](docs/Guide.md#moving-over-from-the-separate-apps).
 
 ## Requirements
 - macOS 14.4 or later, on Apple silicon or Intel. Voicemail needs a macOS whose Phone app has voicemail (26 or later).
-- **Full Disk Access** for messages, voicemail and notes. macOS has no smaller permission for them. Contacts only needs access to Contacts.
+- **Full Disk Access** for messages, voicemail and notes. macOS has no smaller permission for them. Contacts and Calendar only need the permission of the same name (Calendar also asks for Reminders).
 
 ## Privacy
 No account, no analytics, no ads. The app makes no network connections of its own, unless you turn on the daily look for new versions. [What it reads and stores](docs/Privacy.md).

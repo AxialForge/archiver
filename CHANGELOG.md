@@ -1,6 +1,6 @@
 # Changes
 
-## 0.4.0 (not released yet)
+## 0.4.0
 **New**
 - Calls are an applet of their own, with an overview, lists and search. They stay in one archive with Messages.
 - Calendar and Reminders: every event and reminder, with earlier versions and deleted ones.
