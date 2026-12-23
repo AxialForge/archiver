@@ -9,7 +9,9 @@ Archiver keeps **permanent copies of what your Mac's apps let go of**: messages,
 > **This is a beta.** Keep a backup of each archive before you delete anything from Apple's apps.
 
 ## Download
-Get the `.dmg` from the [latest release](https://github.com/AxialForge/archiver/releases/latest), open it, and drag **Archiver** to **Applications**. It is signed and notarized by Apple.
+Get the `.dmg` from the [latest release](https://github.com/AxialForge/archiver/releases/latest), open it, and drag **Archiver** to **Applications**. It is signed and notarized by Apple. See what it does on [the website](https://axialforge.github.io/archiver/).
+
+**Only want one part?** Each is also an app of its own: [Message Archiver](https://github.com/AxialForge/message-archiver), [Voicemail Archiver](https://github.com/AxialForge/voicemail-archiver), [Contacts Archiver](https://github.com/AxialForge/contacts-archiver) and [Notes Archiver](https://github.com/AxialForge/notes-archiver).
 
 ## The four applets
 | | Keeps |
@@ -33,7 +35,7 @@ Set up only the ones you want. Each is a separate encrypted archive, so one can 
 - **Three security levels:** none, app lock with Touch ID, or full encryption with one recovery key.
 
 ## Coming from the separate apps?
-Archiver replaces Message Archiver, Voicemail Archiver, Contacts Archiver and Notes Archiver. It continues your archives **without converting them**. See [moving over](docs/Guide.md#moving-over-from-the-separate-apps).
+Archiver does what the four separate apps do, in one. It continues your archives **without converting them**. See [moving over](docs/Guide.md#moving-over-from-the-separate-apps).
 
 ## Requirements
 - macOS 14.4 or later, on Apple silicon or Intel. Voicemail needs a macOS whose Phone app has voicemail (26 or later).
