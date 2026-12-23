@@ -92,6 +92,7 @@ struct SidebarView: View {
             ForEach(AppModel.Section.allCases) { s in
                 Label(s.rawValue, systemImage: s.symbol).fontWeight(.regular).badge(s == .merge ? model.library.suggestions.count : 0).tag(AppModel.SidebarItem.section(s))
             }
+            ServiceSidebarSection()
             LabelSidebarSection()
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { CheckStatusView() }

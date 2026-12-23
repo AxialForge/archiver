@@ -39,6 +39,14 @@ The line at the top says whether everything is safe, or the one thing to do next
 ## Search
 Type in the field on **Home** (⇧⌘F from anywhere) to search messages, voicemails, contacts and notes at once. Click a result to open it in its applet. The button at the top left goes back to the results. Esc clears the search.
 
+## Service numbers
+Short numbers and toll-free numbers that send codes, bills and reminders are sorted by themselves. In **Messages** they are under **Service Numbers** in the sidebar: Codes, Money, Deliveries, Appointments, Offers and Other Services.
+
+- **Names** come from the texts themselves, such as "Your Example verification code". The number is always shown too, because **a name in a text is a claim, not a proof**. A number that several companies share shows each of them.
+- **To keep them out of Conversations,** turn that on in Messages under **Settings**. Searches still find them.
+- **If one is wrong,** put it in another category, such as Personal. It then leaves this list.
+- It knows English texts best. In other languages more of them end up under Other Services.
+
 ## The backup
 There is one backup for everything. Choose a place, and Archiver makes one folder there, **Archiver Backup**. Applets you switch on later are included. Two places are better than one, for example a drive at home and iCloud Drive.
 

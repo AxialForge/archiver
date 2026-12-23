@@ -3,7 +3,7 @@
 # TEST=1 builds "build/test/Archiver Test.app" with its own ID, so a test never meets the real app or its settings.
 set -e -o pipefail
 cd "$(dirname "$0")"
-VERSION=0.2.0 BUILD=2
+VERSION=0.3.0 BUILD=3
 # Its own scratch folder, so it can run next to `swift test`.
 FLAGS=(-c release --product ArchiverApp --scratch-path .build/app)
 [[ -n "$UNIVERSAL" ]] && FLAGS+=(--arch arm64 --arch x86_64)

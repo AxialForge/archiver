@@ -19,6 +19,9 @@ Not an archive. Each section hands out an `InsightFeed`: who, when and which way
 ## Search and summaries
 `find` and `activity` in `ArchiveSection`. `find` returns `FoundItem`s, and the applet gets its own back in `reveal`. The search field stays one view on Home while results replace the page below it. A second field would lose what is being typed.
 
+## Service numbers
+`ServiceSorter` works out who an automatic sender is and what for, from its latest texts, each time the lists are read. Nothing is stored, so its rules can change freely. Names are claims made by the sender: show the number with them, and never name spam.
+
 ## Never change
 - An existing `schema` step. Add a new one.
 - The `…-archiver/v1/…` text in `MasterKey.derive`, or the recovery key format. `OneProcessTests` holds the values of the separate apps.

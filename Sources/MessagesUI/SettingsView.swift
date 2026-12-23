@@ -11,6 +11,12 @@ struct SettingsView: View {
             Section("Appearance") {
                 Picker("Sent bubble color", selection: $settings.bubbleColor) { ForEach(BubbleColor.allCases) { Text($0.name).tag($0) } }
             }
+            Section {
+                Toggle(isOn: $settings.putsServicesAside) {
+                    Text("Keep service numbers out of Conversations")
+                    Text("They are then only under Service Numbers and in searches. Nothing is deleted.")
+                }
+            } header: { Text("Sorting") }
             SecuritySection()
             Section("Archiving") {
                 Picker(selection: $settings.interval) { ForEach(AppSettings.Interval.allCases) { Text($0.name).tag($0) } } label: {

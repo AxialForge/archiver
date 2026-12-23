@@ -17,7 +17,7 @@ struct MessageRow: Identifiable, Equatable, Sendable {
 
 struct ConversationItem: Identifiable, Equatable, Sendable {
     let id: Int64
-    let name: String
+    var name: String
     let preview: String
     let lastMessageAt: Int64
     let messageCount: Int64
@@ -30,6 +30,10 @@ struct ConversationItem: Identifiable, Equatable, Sendable {
     let label: Archive.Label?
     /// False: the app sorted it.
     let isLabelChosen: Bool
+    /// Only for service numbers.
+    var service: ServiceKind?
+    /// The number, if `name` is only what the sender calls itself.
+    var number: String?
 }
 
 struct CallItem: Identifiable, Equatable, Sendable {
@@ -103,14 +107,21 @@ actor ArchiveReader {
         out.conversations = list.map { c in
             // A contact makes the whole conversation known, also in a group.
             let isContact = (c.participants + c.addresses).contains { names.name(for: $0) != nil }
-            return ConversationItem(id: c.id, name: names.title(c.title, addresses: c.addresses, participants: c.participants),
+            var item = ConversationItem(id: c.id, name: names.title(c.title, addresses: c.addresses, participants: c.participants),
                                     preview: c.preview, lastMessageAt: c.lastMessageAt, messageCount: c.messageCount, isGroup: c.isGroup,
                                     people: c.participants.count, addresses: c.addresses,
                                     category: .of(mark: c.mark, isContact: isContact, hasContacted: c.hasReplied, isFlagged: c.isFlagged), mark: c.mark,
                                     label: c.labelID.flatMap { byLabel[$0] } ?? automatic(.automatic(
                                         isContact: isContact, isCompany: c.addresses.contains(where: names.isCompany), isGroup: c.isGroup, hasContacted: c.hasReplied, signal: c.signal)),
                                     isLabelChosen: c.labelID != nil)
+            // Someone the user has put elsewhere, or that is spam, is not a service. Spam lies about its name, too.
+            if let service = c.service, item.category != .spam, !isContact || c.addresses.contains(where: names.isCompany), [nil, .services, .security].contains(item.label?.kind), item.label == nil || item.label?.kind != nil {
+                item.service = service.kind
+                if !isContact, c.title == nil, let title = service.title, c.addresses.contains(where: SenderSignal.isAutomated) { (item.number, item.name) = (item.name, title) }
+            }
+            return item
         }
+        if sort == .name { out.conversations.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
         let byID = Dictionary(out.conversations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
 
         // Anyone the user has called or written to is known in the call log too.

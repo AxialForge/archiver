@@ -53,7 +53,7 @@ private struct ConversationListView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 0) {
-            ScopePicker(scope: $model.scope, count: { s in model.conversations.count { s.includes($0.category) && model.labelFilter.includes($0.label) } })
+            ScopePicker(scope: $model.scope, count: { s in model.conversations.count { s.includes($0.category) && model.labelFilter.includes($0) && !model.isPutAside($0) } })
                 .labelsHidden().padding(.horizontal, 10).padding(.vertical, 8)
             Divider()
             ConversationRows()
@@ -70,11 +70,11 @@ private struct ConversationRows: View {
         let items = Dictionary(model.conversations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         // A filter asks for messages, so whole chats are not listed then.
         let isFiltered = model.choices.isActive, isLooking = !query.isEmpty || isFiltered
-        let shown = isFiltered ? [] : model.conversations.filter { model.scope.includes($0.category) && model.labelFilter.includes($0.label) && (query.isEmpty || $0.matches(query)) }
-        let hits = model.hits.filter { items[$0.conversation].map { model.scope.includes($0.category) && model.labelFilter.includes($0.label) } ?? false }, elsewhere = !isLooking ? 0 : model.hits.count - hits.count
+        let shown = isFiltered ? [] : model.conversations.filter { model.scope.includes($0.category) && model.labelFilter.includes($0) && (query.isEmpty ? !model.isPutAside($0) : $0.matches(query)) }
+        let hits = model.hits.filter { items[$0.conversation].map { model.scope.includes($0.category) && model.labelFilter.includes($0) } ?? false }, elsewhere = !isLooking ? 0 : model.hits.count - hits.count
         List(selection: $model.selection) {
             ForEach(shown) { c in
-                ConversationRow(name: c.name, preview: c.preview, when: Format.brief(c.lastMessageAt), isGroup: c.isGroup, category: c.category, label: c.label).tag(AppModel.RowID.conversation(c.id))
+                ConversationRow(name: c.name, preview: c.preview, when: Format.brief(c.lastMessageAt), isGroup: c.isGroup, category: c.category, label: c.label, number: c.number).tag(AppModel.RowID.conversation(c.id))
             }
             if isLooking, !hits.isEmpty {
                 Section("Messages") {
@@ -111,7 +111,7 @@ private struct ConversationRows: View {
 extension ConversationItem {
     /// A name, or part of a number in any spelling.
     func matches(_ query: String) -> Bool {
-        if name.localizedStandardContains(query) || addresses.contains(where: { $0.localizedStandardContains(query) }) { return true }
+        if name.localizedStandardContains(query) || number?.localizedStandardContains(query) == true || addresses.contains(where: { $0.localizedStandardContains(query) }) { return true }
         let digits = query.filter(\.isNumber)
         return digits.count >= 3 && !query.contains(where: \.isLetter) && !isGroup && addresses.contains { $0.filter(\.isNumber).contains(digits) }
     }
@@ -120,6 +120,7 @@ extension ConversationItem {
 struct ConversationRow: View {
     let name: String, preview: String, when: String, isGroup: Bool, category: SenderCategory
     var label: Archive.Label?
+    var number: String?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -127,6 +128,7 @@ struct ConversationRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(name).fontWeight(.semibold)
+                    if let number { Text(number).font(.caption).foregroundStyle(.secondary) }
                     Spacer(minLength: 0)
                     Text(when).font(.caption).foregroundStyle(.secondary).layoutPriority(1)
                 }

@@ -36,11 +36,54 @@ extension Archive.Label {
     }
 }
 
+extension ServiceKind {
+    var title: String {
+        switch self {
+        case .codes: "Codes"
+        case .money: "Money"
+        case .deliveries: "Deliveries"
+        case .appointments: "Appointments"
+        case .offers: "Offers"
+        case .other: "Other Services"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .codes: "key"
+        case .money: "creditcard"
+        case .deliveries: "shippingbox"
+        case .appointments: "calendar"
+        case .offers: "percent"
+        case .other: "number"
+        }
+    }
+}
+
+/// Short codes and toll-free numbers, sorted by what they are for.
+struct ServiceSidebarSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let counts = Dictionary(grouping: model.conversations.compactMap(\.service)) { $0 }.mapValues(\.count)
+        if !counts.isEmpty {
+            Section("Service Numbers") {
+                row("All", "tray.full", nil, counts.values.reduce(0, +))
+                ForEach(ServiceKind.allCases.filter { counts[$0] != nil }) { row($0.title, $0.symbol, $0, counts[$0]!) }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ symbol: String, _ kind: ServiceKind?, _ count: Int) -> some View {
+        Label { Text(title).fontWeight(.regular) } icon: { Image(systemName: symbol) }.badge(count).tag(AppModel.SidebarItem.label(.services(kind)))
+    }
+}
+
 extension AppModel {
     var labelFilterName: String {
         switch labelFilter {
         case .all: "Conversations"
         case .uncategorized: "Uncategorized"
+        case .services(let kind): kind?.title ?? "Service Numbers"
         case .label(let id): library.labels.first { $0.id == id }?.name ?? "Conversations"
         }
     }

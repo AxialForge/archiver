@@ -55,6 +55,8 @@ final class LabelTests: XCTestCase {
         try check()
         func c(_ id: Int64) throws -> Archive.Conversation { try XCTUnwrap(archive.conversations().first { $0.id == id }) }
         XCTAssertEqual(try c(2).signal, .security)
+        XCTAssertEqual(try c(2).service, ServiceSender(kind: .codes, names: []))
+        XCTAssertNil(try c(1).service, "a person")
         let gym = try archive.addLabel(" Gym ", color: "green")
         XCTAssertEqual(try archive.labels().last?.name, "Gym")
         XCTAssertThrowsError(try archive.addLabel("gym", color: "red"))

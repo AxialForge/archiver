@@ -71,6 +71,17 @@ func makeDemo(at folder: URL, withLongChat: Bool) throws {
     let login = try f.chat("72955", service: "SMS")
     try f.message("V1", in: login, from: "72955", text: "Your Example Bank verification code is 482913")
     try f.message("V2", in: login, from: "72955", text: "G-204817 is your sign-in code. Do not share it")
+    for (number, texts) in [
+        ("55512", ["Your Shoply code is 4821", "Your Rideo code is 1177. Never share it", "Your Shoply code is 9912"]),
+        ("55567", ["Northwind: your package has shipped", "Northwind: out for delivery, arriving today by 8 PM"]),
+        ("55571", ["Fabrikam Bank Alert: a purchase of $20.11 was made with your card", "Fabrikam Bank Alert: your statement is ready"]),
+        ("55578", ["Tailspin Toys: 20% off everything this weekend. Reply STOP to end"]),
+        ("+18445550133", ["Contoso Pharmacy: your prescription is ready"]),
+        ("55590", ["The library closes at 3 PM on Friday. Reply STOP to end"]),
+    ] {
+        let c = try f.chat(number, service: "SMS")
+        for (n, t) in texts.enumerated() { try f.message("X\(number)-\(n)", in: c, from: number, text: t) }
+    }
     let wireless = try f.chat("+12165550190", service: "SMS")
     try f.message("W1", in: wireless, from: "+12165550190", text: "Your Example Wireless bill of $84.20 is ready")
     try f.db.execute("COMMIT")

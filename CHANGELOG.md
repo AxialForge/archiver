@@ -1,5 +1,9 @@
 # Changes
 
+## 0.3.0 (not released yet)
+- Messages sorts service numbers by itself: codes, money, deliveries, appointments, offers and others. It shows the name a short number gives itself, next to the number.
+- They can be kept out of Conversations.
+
 ## 0.2.0
 - A welcome that shows how Archiver works and sets everything up in one go.
 - Three security levels: none, app lock, full encryption.

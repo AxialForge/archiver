@@ -34,6 +34,7 @@ extension ChatModel {
             + (details?.firstMessageAt.map { " since " + Date(ms: $0).formatted(.dateTime.month(.abbreviated).year()) } ?? "")]
         if item.isGroup { parts.append("\(item.people) people") }
         if item.addresses.count > 1 { parts.append("\(item.addresses.count) merged") }
+        if let number = item.number { parts.insert("\(number), by its own texts", at: 0) }
         return parts.joined(separator: ", ")
     }
 }

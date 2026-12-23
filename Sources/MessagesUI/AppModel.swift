@@ -38,13 +38,18 @@ final class AppModel {
     }
     /// Which category a list shows.
     enum LabelFilter: Hashable {
-        case all, uncategorized, label(Int64)
+        case all, uncategorized, label(Int64), services(ServiceKind?)
         func includes(_ label: Archive.Label?) -> Bool {
             switch self {
             case .all: true
             case .uncategorized: label == nil
             case .label(let id): label?.id == id
+            case .services: false // calls have no texts to go by
             }
+        }
+        func includes(_ c: ConversationItem) -> Bool {
+            if case .services(let kind) = self { return c.service != nil && (kind == nil || c.service == kind) }
+            return includes(c.label)
         }
     }
     /// What the sidebar can select. A category is the conversation list, filtered.
@@ -65,6 +70,8 @@ final class AppModel {
     var revealedCall: Int64?
     /// The category being made or changed. A new one is given to `senders`.
     var labelEdit: LabelEdit?
+    /// Service numbers can be kept out of the list with everybody. A search still finds them.
+    func isPutAside(_ c: ConversationItem) -> Bool { settings.putsServicesAside && labelFilter == .all && c.service != nil }
     var sidebar: SidebarItem? {
         get { section == .conversations && labelFilter != .all ? .label(labelFilter) : .section(section) }
         set {
@@ -458,7 +465,8 @@ final class AppModel {
         guard let item = conversations.first(where: { $0.id == id }) else { return }
         query = ""
         choices = SearchChoices()
-        if !labelFilter.includes(item.label) { labelFilter = .all }
+        if !labelFilter.includes(item) { labelFilter = .all }
+        if isPutAside(item) { labelFilter = .services(item.service) }
         if !scope.includes(item.category) { scope = item.category == .spam ? .spam : .all }
         section = .conversations
         selection = [.conversation(id)]

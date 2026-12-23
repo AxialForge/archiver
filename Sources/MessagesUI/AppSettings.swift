@@ -27,6 +27,7 @@ final class AppSettings {
     /// 0 means never.
     var reminderDays: Int { didSet { defaults.set(reminderDays, forKey: "reminderDays") } }
 
+    var putsServicesAside: Bool { didSet { defaults.set(putsServicesAside, forKey: "servicesAside") } }
     var bubbleColor: BubbleColor { didSet { defaults.set(bubbleColor.rawValue, forKey: "bubbleColor") } }
     /// Which columns the call list shows, in what order and how wide.
     var callColumns: TableColumnCustomization<CallItem> { didSet { defaults.set(try? JSONEncoder().encode(callColumns), forKey: "callColumns") } }
@@ -42,6 +43,7 @@ final class AppSettings {
         interval = (defaults.object(forKey: "checkInterval") as? Int).flatMap(Interval.init) ?? .quarterHour
         isPaused = defaults.bool(forKey: "checksPaused")
         copiesLargeMediaOnBattery = defaults.bool(forKey: "largeMediaOnBattery")
+        putsServicesAside = defaults.bool(forKey: "servicesAside")
         bubbleColor = defaults.string(forKey: "bubbleColor").flatMap(BubbleColor.init) ?? .blue
         callColumns = defaults.data(forKey: "callColumns").flatMap { try? JSONDecoder().decode(TableColumnCustomization<CallItem>.self, from: $0) } ?? .init()
         callFieldColumns = defaults.stringArray(forKey: "callFieldColumns") ?? []

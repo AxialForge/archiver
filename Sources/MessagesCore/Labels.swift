@@ -26,11 +26,12 @@ public enum SenderSignal: String, Sendable {
     public static func of(address: String, texts: [String], hasReplied: Bool) -> SenderSignal {
         let automated = isAutomated(address)
         guard automated || !hasReplied else { return .none }
-        func hits(_ r: NSRegularExpression) -> Int { texts.count { r.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil } }
-        let codes = hits(code)
+        let codes = texts.count(where: isCode)
         if codes > 0, codes * 2 >= texts.count { return .security }
-        return automated || hits(optOut) > 0 ? .service : .none
+        return automated || texts.contains { optOut.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil } ? .service : .none
     }
+
+    static func isCode(_ text: String) -> Bool { code.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
 }
 
 extension Archive {
@@ -89,12 +90,13 @@ extension Archive {
         }
     }
 
-    /// Reads the latest texts of one address.
-    func signal(for chatKey: String, hasReplied: Bool) throws -> SenderSignal {
+    /// Reads the latest texts of one address. Only automatic senders get a service.
+    func signal(for chatKey: String, hasReplied: Bool) throws -> (SenderSignal, ServiceSender?) {
         let texts = try db.rows("""
-            SELECT text FROM message WHERE chat_key = ? AND is_from_me = 0 AND react_type NOT BETWEEN 2000 AND 3999 AND text <> '' ORDER BY sent_at DESC LIMIT 20
+            SELECT text FROM message WHERE chat_key = ? AND is_from_me = 0 AND react_type NOT BETWEEN 2000 AND 3999 AND text <> '' ORDER BY sent_at DESC LIMIT 40
             """, [.text(chatKey)]) { $0.text(0) ?? "" }
-        return .of(address: chatKey, texts: texts, hasReplied: hasReplied)
+        let signal = SenderSignal.of(address: chatKey, texts: Array(texts.prefix(20)), hasReplied: hasReplied)
+        return (signal, signal == .none ? nil : .of(texts: texts, signal: signal))
     }
 }
 

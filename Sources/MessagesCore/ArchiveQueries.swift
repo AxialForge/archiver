@@ -22,6 +22,8 @@ extension Archive {
         /// The category the user chose.
         public let labelID: Int64?
         public let signal: SenderSignal
+        /// Only for automatic senders.
+        public let service: ServiceSender?
     }
 
     /// `nameFor` turns a phone number or email into a contact name. That is the
@@ -32,7 +34,7 @@ extension Archive {
             people[$0.int(0), default: []].append($0.text(1) ?? "")
         }
         // Counts and latest messages come from the (chat_key, sent_at) index.
-        struct Summary { var count: Int64 = 0, at = Int64.min, preview = "", isFlagged = false, hasReplied = false, mark: Bool?, label: Int64?, signal = SenderSignal.none }
+        struct Summary { var count: Int64 = 0, at = Int64.min, preview = "", isFlagged = false, hasReplied = false, mark: Bool?, label: Int64?, signal = SenderSignal.none, service: ServiceSender? }
         var summaries: [Int64: Summary] = [:]
         let decided = try marks(), chosen = try senderLabels(), mine = try db.prepare("SELECT 1 FROM message WHERE chat_key = ? AND is_from_me = 1 LIMIT 1")
         let count = try db.prepare("SELECT COUNT(*) FROM message WHERE chat_key = ?")
@@ -52,7 +54,7 @@ extension Archive {
             if try !s.hasReplied && mine.step() { s.hasReplied = true }
             if let m = decided[Self.senderKey(key)] { s.mark = m || s.mark == true }
             s.label = s.label ?? chosen[Self.senderKey(key)]
-            if $0.int(3) == 0, s.signal == .none { s.signal = try signal(for: key, hasReplied: s.hasReplied) }
+            if $0.int(3) == 0, s.signal == .none { (s.signal, s.service) = try signal(for: key, hasReplied: s.hasReplied) }
             summaries[id] = s
         }
         var list: [Conversation] = []
@@ -61,7 +63,7 @@ extension Archive {
             guard let s = summaries[id], s.count > 0 else { return }
             list.append(Conversation(id: id, title: $0.text(1) ?? names[id], addresses: keys[id] ?? [], participants: people[id] ?? [],
                                      isGroup: groups.contains(id), messageCount: s.count, lastMessageAt: max(s.at, 0), preview: s.preview,
-                                     isFlagged: s.isFlagged, hasReplied: s.hasReplied, mark: s.mark, labelID: s.label, signal: s.signal))
+                                     isFlagged: s.isFlagged, hasReplied: s.hasReplied, mark: s.mark, labelID: s.label, signal: s.signal, service: s.service))
         }
         func label(_ c: Conversation) -> String {
             c.title ?? (c.participants.isEmpty ? c.addresses : c.participants).map { nameFor($0) ?? $0 }.joined(separator: ", ")
