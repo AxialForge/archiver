@@ -8,6 +8,9 @@ Archiver keeps **permanent copies of what your Mac's apps let go of**: messages,
 
 > **This is a beta.** Keep a backup of each archive before you delete anything from Apple's apps.
 
+## Download
+Get the `.dmg` from the [latest release](https://github.com/AxialForge/archiver/releases/latest), open it, and drag **Archiver** to **Applications**. It is signed and notarized by Apple.
+
 ## The four applets
 | | Keeps |
 | --- | --- |
