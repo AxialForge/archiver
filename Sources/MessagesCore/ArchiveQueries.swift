@@ -38,7 +38,9 @@ extension Archive {
         var summaries: [Int64: Summary] = [:]
         let decided = try marks(), chosen = try senderLabels(), mine = try db.prepare("SELECT 1 FROM message WHERE chat_key = ? AND is_from_me = 1 LIMIT 1")
         let count = try db.prepare("SELECT COUNT(*) FROM message WHERE chat_key = ?")
-        let last = try db.prepare("SELECT sent_at, CASE WHEN text = '' AND EXISTS (SELECT 1 FROM attachment WHERE message_guid = message.guid) THEN 'Attachment' ELSE text END FROM message WHERE chat_key = ? AND react_type NOT BETWEEN 2000 AND 3999 ORDER BY sent_at DESC, source_rowid DESC LIMIT 1")
+        let last = try db.prepare("SELECT sent_at FROM message WHERE chat_key = ? AND react_type NOT BETWEEN 2000 AND 3999 ORDER BY sent_at DESC, source_rowid DESC LIMIT 1")
+        // The latest thing somebody wrote or sent. That a person left the group is no preview.
+        let text = try db.prepare("SELECT CASE WHEN text = '' AND EXISTS (SELECT 1 FROM attachment WHERE message_guid = message.guid) THEN 'Attachment' ELSE text END FROM message WHERE chat_key = ? AND react_type NOT BETWEEN 2000 AND 3999 AND item_type = 0 ORDER BY sent_at DESC, source_rowid DESC LIMIT 1")
         try db.each("SELECT conversation_id, chat_key, display_name, is_group, is_flagged FROM address ORDER BY chat_key") {
             let id = $0.int(0), key = $0.text(1) ?? ""
             keys[id, default: []].append(key)
@@ -48,7 +50,11 @@ extension Archive {
             try count.bind([.text(key)])
             if try count.step() { s.count += count.int(0) }
             try last.bind([.text(key)])
-            if try last.step(), last.int(0) > s.at { s.at = last.int(0); s.preview = last.text(1) ?? "" }
+            if try last.step(), last.int(0) > s.at {
+                s.at = last.int(0)
+                try text.bind([.text(key)])
+                if try text.step() { s.preview = text.text(0) ?? "" }
+            }
             if $0.int(4) == 1 { s.isFlagged = true }
             try mine.bind([.text(key)])
             if try !s.hasReplied && mine.step() { s.hasReplied = true }
@@ -85,6 +91,8 @@ extension Archive {
         public let replyTo: String?, reactTo: String?, reactType: Int64, reactEmoji: String?
         public let deliveredAt, readAt, editedAt, unsentAt, deletedSeenAt: Int64?
         let sourceRow: Int64
+        /// For `itemType` 1 and 3: Apple's number for what happened, and to whom.
+        public let groupAction: Int64, otherPerson: String?
         public var cursor: Cursor { Cursor(sentAt: sentAt, sourceRow: sourceRow, id: id) }
     }
 
@@ -93,7 +101,8 @@ extension Archive {
 
     static let columns = """
         m.id, m.guid, m.chat_key, m.sent_at, m.sender, m.is_from_me, m.service, m.text, m.item_type, m.group_title, m.reply_to,
-        m.react_to, m.react_type, m.react_emoji, m.delivered_at, m.read_at, m.edited_at, m.unsent_at, m.deleted_seen_at, m.source_rowid
+        m.react_to, m.react_type, m.react_emoji, m.delivered_at, m.read_at, m.edited_at, m.unsent_at, m.deleted_seen_at, m.source_rowid,
+        CASE WHEN m.item_type <> 0 THEN json_extract(m.raw, '$.group_action_type') END, m.other_person
         """
 
     static func message(_ r: Statement) -> Message {
@@ -101,7 +110,7 @@ extension Archive {
                 isFromMe: r.int(5) == 1, service: r.text(6), text: r.text(7) ?? "", itemType: r.int(8), groupTitle: r.text(9),
                 replyTo: r.text(10), reactTo: r.text(11), reactType: r.int(12), reactEmoji: r.text(13),
                 deliveredAt: r.optionalInt(14), readAt: r.optionalInt(15), editedAt: r.optionalInt(16),
-                unsentAt: r.optionalInt(17), deletedSeenAt: r.optionalInt(18), sourceRow: r.int(19))
+                unsentAt: r.optionalInt(17), deletedSeenAt: r.optionalInt(18), sourceRow: r.int(19), groupAction: r.int(20), otherPerson: r.text(21))
     }
 
     /// One page, oldest first. Pass the first message's `cursor` to get the page before it.

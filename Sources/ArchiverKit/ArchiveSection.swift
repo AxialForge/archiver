@@ -44,6 +44,8 @@ public protocol ArchiveSection: AnyObject {
     func backUp(_ place: UUID) async
     func verifyBackup(_ place: UUID) async
     func readBackups() async
+    /// Tries out a restore of the newest restore point there, and throws the result away.
+    func rehearse(_ place: UUID) async -> Rehearsal?
     /// Only the backup or its check. An export or a restore goes on.
     func cancelBackup()
     /// When the newest backup of this kind of archive in a folder was made. For a new Mac.

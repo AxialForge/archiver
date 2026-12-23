@@ -17,6 +17,11 @@ public final class BackupRunner {
     var now = Date()
     var packSize: Int64 = 500_000_000
     var calendar = Calendar.current
+    /// This many small packs are joined into one.
+    static let manyPacks = 8
+    /// How long the small ones stay, so that a cloud drive has the joined pack before it loses them.
+    static let packsStay: TimeInterval = 86_400
+    var isLocal: (URL) -> Bool = BackupSet.isLocal, isUploaded: (URL) -> Bool = BackupSet.isUploaded
 
     /// `style` is for a new backup. One that exists keeps the style it has.
     public init(archive: Archive, into parent: URL, style: BackupSet.Style) { (self.archive, self.parent, self.style) = (archive, parent, style) }
@@ -92,29 +97,73 @@ public final class BackupRunner {
         if repairs { try setAside(set, packs: badPacks) }
         progress(total, total)
         set.prune(calendar: calendar, mac: mac)
+        // The restore point is complete. Tidying up can wait for the next backup if anything is in the way.
+        if set.style == .packs { try? tidyPacks(set) }
         return Result(set: set.folder, snapshot: made, copiedFiles: todo.count, copiedBytes: todo.reduce(0) { $0 + $1.size })
     }
 
     private func writePacks(_ files: [(url: URL, size: Int64)], to set: BackupSet, _ step: (Int64) -> Void) throws {
-        var rest = files[...]
-        while !rest.isEmpty {
-            let name = "pack-" + UUID().uuidString.lowercased(), writer = try Files.Writer(set.packsFolder.appendingPathComponent(name + ".pack"))
-            var entries: [BackupSet.Pack.Entry] = []
+        var rest = files.map { (name: $0.url.lastPathComponent, url: $0.url, offset: Int64(0), size: $0.size) }[...]
+        while !rest.isEmpty { rest = try writePack(rest, to: set, limit: packSize, combinedAt: nil, step) }
+    }
+
+    /// Writes one pack and returns what did not fit. One file always fits.
+    private func writePack(_ parts: ArraySlice<(name: String, url: URL, offset: Int64, size: Int64)>, to set: BackupSet, limit: Int64, combinedAt: Int64?,
+                           _ step: (Int64) -> Void) throws -> ArraySlice<(name: String, url: URL, offset: Int64, size: Int64)> {
+        var rest = parts
+        let file = set.packsFolder.appendingPathComponent("pack-" + UUID().uuidString.lowercased() + ".pack"), writer = try Files.Writer(file)
+        var entries: [BackupSet.Pack.Entry] = []
+        do {
+            while let part = rest.first, entries.isEmpty || writer.size + part.size <= limit {
+                let start = writer.size
+                try Files.read(part.url, from: part.offset, length: part.size) { if isCancelled() { throw Cancelled() }; try writer.write($0) }
+                guard writer.size - start == part.size else { throw ArchiveError.cannotRead(part.url.path) }
+                entries.append(.init(name: part.name, offset: start, size: part.size))
+                rest = rest.dropFirst()
+                step(part.size)
+            }
+            let size = writer.size, sha = try writer.finish(isCancelled: isCancelled)
             do {
-                while let file = rest.first, entries.isEmpty || writer.size + file.size <= packSize {
-                    let start = writer.size
-                    try Files.read(file.url) { if isCancelled() { throw Cancelled() }; try writer.write($0) }
-                    guard writer.size - start == file.size else { throw ArchiveError.cannotRead(file.url.path) }
-                    entries.append(.init(name: file.url.lastPathComponent, offset: start, size: file.size))
-                    rest = rest.dropFirst()
-                    step(file.size)
-                }
-                let size = writer.size, sha = try writer.finish(isCancelled: isCancelled)
-                do {
-                    try JSONEncoder().encode(BackupSet.Pack(sha256: sha, size: size, entries: entries)).write(to: set.packsFolder.appendingPathComponent(name + ".json"), options: .atomic)
-                } catch { throw ArchiveError.cannotWrite(set.packsFolder.path) }
-            } catch { writer.abandon(); throw error }
+                try JSONEncoder().encode(BackupSet.Pack(sha256: sha, size: size, entries: entries, combinedAt: combinedAt)).write(to: BackupSet.list(of: file), options: .atomic)
+            } catch { throw ArchiveError.cannotWrite(set.packsFolder.path) }
+        } catch { writer.abandon(); throw error }
+        return rest
+    }
+
+    /// Every backup adds a pack, often a tiny one. Joins them, so a cloud drive does not end up with hundreds.
+    /// Nothing is lost if this stops halfway: small packs go only after the joined one is complete and had time to upload.
+    private func tidyPacks(_ set: BackupSet) throws {
+        let all = set.packs().map { (url: $0.url, pack: $0.pack, names: Set($0.pack.entries.map(\.name))) }
+        let due = Int64(now.timeIntervalSince1970 - Self.packsStay)
+        var replaced = Set<URL>()
+        for small in all {
+            guard let joined = all.first(where: { j in
+                j.url != small.url && j.pack.combinedAt != nil && small.names.isSubset(of: j.names)
+                    && (j.names.count > small.names.count || small.pack.combinedAt == nil)
+            }), let combinedAt = joined.pack.combinedAt else { continue }
+            replaced.insert(small.url)
+            guard combinedAt <= due, isUploaded(joined.url), isUploaded(BackupSet.list(of: joined.url)) else { continue }
+            // One that iCloud moved off this Mac was uploaded whole. Reading it would download it again.
+            if isLocal(joined.url), try Files.hash(joined.url, isCancelled: isCancelled) != joined.pack.sha256 { continue }
+            // The list first: a pack without it does not count.
+            do { try FileManager.default.removeItem(at: BackupSet.list(of: small.url)) } catch { continue }
+            try? FileManager.default.removeItem(at: small.url)
         }
+
+        let small = all.filter { !replaced.contains($0.url) && $0.pack.size < packSize / 2 && isLocal($0.url) }.sorted { $0.pack.size < $1.pack.size }
+        guard small.count >= Self.manyPacks else { return }
+        var chosen: [(url: URL, pack: BackupSet.Pack)] = [], size: Int64 = 0
+        for p in small where size + p.pack.size <= packSize {
+            // A damaged one stays as it is, for Verify to report.
+            guard try Files.hash(p.url, isCancelled: isCancelled) == p.pack.sha256 else { continue }
+            chosen.append((p.url, p.pack))
+            size += p.pack.size
+        }
+        guard chosen.count > 1 else { return }
+        try checkSpace(for: size)
+        var parts: [(name: String, url: URL, offset: Int64, size: Int64)] = [], seen = Set<String>()
+        for p in chosen { for e in p.pack.entries where seen.insert(e.name).inserted { parts.append((e.name, p.url, e.offset, e.size)) } }
+        _ = try writePack(parts[...], to: set, limit: .max, combinedAt: Int64(now.timeIntervalSince1970)) { _ in }
     }
 
     /// Media files that are there but do not read back as what they should be.

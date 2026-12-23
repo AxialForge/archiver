@@ -2,7 +2,7 @@
 # Builds once, then runs the groups of tests side by side. Stops if the build fails, so old code is never tested.
 cd "$(dirname "$0")"
 OUT=$(swift build --build-tests 2>&1) || { echo "$OUT" | sed $'s/\x1b\\[[0-9;]*m//g' | grep -E "error: " | sort -u; echo "Build failed."; exit 1; }
-LOGS=$(mktemp -d); GROUPS_=(Messages Voicemail Contacts Notes)
+LOGS=$(mktemp -d); GROUPS_=(Messages Voicemail Contacts Notes Calendar)
 for T in ${^GROUPS_}CoreTests ArchiverBaseTests InsightsCoreTests; do (swift test --skip-build --filter "^$T\\." > "$LOGS/$T" 2>&1; echo $? > "$LOGS/$T.code") & done
 wait
 BAD=0

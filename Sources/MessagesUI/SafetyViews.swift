@@ -25,6 +25,7 @@ struct SafetyButton: View {
                 .foregroundStyle(report?.isSafe == true ? AnyShapeStyle(.green) : AnyShapeStyle(.primary))
         }
         .help(report?.isSafe == true ? "Safe to delete from Messages" : "See what is needed before you delete this chat from Messages")
+        .accessibilityValue(report?.isSafe == true ? "Yes" : "Not yet")
         .popover(isPresented: $isOpen, arrowEdge: .bottom) { SafetyDetails(chat: chat).padding(18).frame(width: 380) }
     }
 }

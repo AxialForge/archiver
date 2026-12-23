@@ -57,12 +57,12 @@ public struct ArchivePlace: Sendable {
     /// Loaded once, because opening a demo's settings may clear them.
     public nonisolated(unsafe) let defaults: UserDefaults
     private static let key = "archiveFolder"
-    private let oldDomain: String
+    private let oldDomain: String?
     private let demoTakesOver: Bool
     /// Archiver's own folder. Every applet's archive is in here.
     public let storage: URL
     /// Where the separate app put its archive, unless its settings say otherwise.
-    private let usual: URL
+    private let usual: URL?
 
     /// `oldDomain` is where the separate app keeps its settings. Only tests give that and what follows it.
     public init(_ kind: ArchiveKind, options: StartOptions = .current, oldDomain: String? = nil, defaults: UserDefaults? = nil, storageRoot: URL = ArchivePlace.storageRoot, usual: URL? = nil) {
@@ -88,7 +88,8 @@ public struct ArchivePlace: Sendable {
         if let path = defaults.string(forKey: Self.key) { return URL(fileURLWithPath: path) }
         // The separate app's archive is offered in setup. It is never opened without a click.
         let old = (oldSettings[Self.key] as? String).map { URL(fileURLWithPath: $0) } ?? usual
-        return !Self.isArchive(storage) && Self.isArchive(old) ? old : storage
+        guard let old, !Self.isArchive(storage), Self.isArchive(old) else { return storage }
+        return old
     }
 
     public static let storageRoot = StartOptions.support.appendingPathComponent("Storage")
@@ -118,7 +119,7 @@ public struct ArchivePlace: Sendable {
 
     // MARK: Taking over from the separate app
 
-    private var oldSettings: [String: Any] { demo == nil ? UserDefaults.standard.persistentDomain(forName: oldDomain) ?? [:] : [:] }
+    private var oldSettings: [String: Any] { demo == nil ? oldDomain.flatMap(UserDefaults.standard.persistentDomain(forName:)) ?? [:] : [:] }
 
     /// The schedule, backup places and so on. What the app as a whole decides now is left out.
     static let carriedOver = ["checkInterval", "checksPaused", "largeMediaOnBattery", "reminderDays", "bubbleColor", "callColumns", "callFieldColumns",
@@ -128,5 +129,5 @@ public struct ArchivePlace: Sendable {
     }
 
     /// Two apps would both check and back up the same archive.
-    @MainActor public var isOldAppRunning: Bool { demo == nil && !NSRunningApplication.runningApplications(withBundleIdentifier: kind.oldBundleID).isEmpty }
+    @MainActor public var isOldAppRunning: Bool { demo == nil && kind.oldBundleID.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } ?? false }
 }

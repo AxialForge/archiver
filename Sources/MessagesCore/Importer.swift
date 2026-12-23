@@ -75,7 +75,7 @@ public final class Importer {
     private func importMessages(run: Int64, _ summary: inout RunSummary) throws -> [MessagesSource.Attachment] {
         let source = try MessagesSource(path: paths.messages)
         try source.checkLayout()
-        let chats = try source.chats(), links = try source.chatLinks()
+        let chats = try source.chats(), links = try source.chatLinks(), groupPeople = try source.groupPeople()
         let keyByRow = Dictionary(chats.map { ($0.rowID, $0.key) }, uniquingKeysWith: { a, _ in a })
 
         struct Known { let id: Int64, fingerprint: Int64, deleted: Bool }
@@ -98,8 +98,8 @@ public final class Importer {
             let insert = try db.prepare("""
                 INSERT INTO message (guid, chat_key, sent_at, sender, is_from_me, service, text, item_type, group_title,
                   reply_to, react_to, react_type, react_emoji, balloon, delivered_at, read_at, edited_at, unsent_at,
-                  deleted_seen_at, source_rowid, fingerprint, raw, first_run)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                  deleted_seen_at, source_rowid, fingerprint, raw, first_run, other_person)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """)
             let mark = try db.prepare("UPDATE message SET deleted_seen_at = ? WHERE id = ?")
             var seen = Set<String>()
@@ -132,8 +132,13 @@ public final class Importer {
                     .optional(m.text("thread_originator_guid")), .optional(f.reactTo), .int(m.int("associated_message_type")),
                     .optional(m.text("associated_message_emoji")), .optional(m.text("balloon_bundle_id")),
                     .optional(f.deliveredAt), .optional(f.readAt), .optional(f.editedAt), .optional(f.unsentAt),
-                    isDeleted ? .int(now()) : .null, .int(rowID), .int(fingerprint), .text(f.raw), .int(run)])
+                    isDeleted ? .int(now()) : .null, .int(rowID), .int(fingerprint), .text(f.raw), .int(run), .optional(groupPeople[guid])])
                 new += 1
+            }
+
+            // Archives from before format 4 lack these.
+            for guid in try db.rows("SELECT guid FROM message WHERE item_type <> 0 AND other_person IS NULL", [], { $0.text(0) ?? "" }) {
+                if let person = groupPeople[guid] { try db.run("UPDATE message SET other_person = ? WHERE guid = ?", .text(person), .text(guid)) }
             }
 
             // Archived, but no longer in Messages: deleted there, kept here.

@@ -21,6 +21,13 @@ actor MediaReader {
         a.mime.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: (a.name as NSString).pathExtension)
     }
 
+    func whole(_ sha256: String, size: Int64) -> Data? {
+        guard size <= Self.largestImage else { return nil }
+        var data = Data()
+        data.reserveCapacity(Int(size))
+        return (try? archive.media.read(sha256) { data.append($0) }) == nil ? nil : data
+    }
+
     func thumbnail(_ a: Archive.Attachment) -> CGImage? {
         guard let file = a.files.first, file.size <= Self.largestImage, !Task.isCancelled else { return nil }
         if let hit = cache.object(forKey: file.sha256 as NSString) { return hit }

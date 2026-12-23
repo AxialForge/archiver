@@ -84,13 +84,17 @@ public enum SealedFile {
     private static func derived(_ key: RecoveryKey) -> SymmetricKey {
         HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: key.bytes), info: Data("archiver/v1/sealed-file".utf8), outputByteCount: 32)
     }
+    public static func seal(_ value: some Encodable, key: RecoveryKey) throws -> Data { try AES.GCM.seal(JSONEncoder().encode(value), using: derived(key)).combined! }
+    public static func open<T: Decodable>(_ type: T.Type, _ data: Data, key: RecoveryKey) -> T? {
+        guard let box = try? AES.GCM.SealedBox(combined: data), let plain = try? AES.GCM.open(box, using: derived(key)) else { return nil }
+        return try? JSONDecoder().decode(type, from: plain)
+    }
     public static func write(_ value: some Encodable, to url: URL, key: RecoveryKey) throws {
-        try AES.GCM.seal(JSONEncoder().encode(value), using: derived(key)).combined!.write(to: url, options: .atomic)
+        try seal(value, key: key).write(to: url, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
     /// Nil if there is none, or the key is another one.
     public static func read<T: Decodable>(_ type: T.Type, from url: URL, key: RecoveryKey) -> T? {
-        guard let data = try? Data(contentsOf: url), let box = try? AES.GCM.SealedBox(combined: data), let plain = try? AES.GCM.open(box, using: derived(key)) else { return nil }
-        return try? JSONDecoder().decode(type, from: plain)
+        (try? Data(contentsOf: url)).flatMap { open(type, $0, key: key) }
     }
 }

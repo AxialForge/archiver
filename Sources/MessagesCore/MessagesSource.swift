@@ -117,6 +117,14 @@ final class MessagesSource {
         return Message(sender: s.text(0), values: values)
     }
 
+    /// message GUID -> the person somebody added to a group or removed from it.
+    func groupPeople() throws -> [String: String] {
+        guard messageColumns.isSuperset(of: ["other_handle", "item_type"]) else { return [:] }
+        var out: [String: String] = [:]
+        try db.each("SELECT m.guid, h.id FROM message m JOIN handle h ON h.ROWID = m.other_handle WHERE m.item_type <> 0") { out[$0.text(0) ?? ""] = $0.text(1) }
+        return out
+    }
+
     struct Attachment { let guid: String, messageGUID: String, path: String?, name: String, mime: String?, uti: String?, size: Int64? }
 
     func attachments() throws -> [Attachment] {

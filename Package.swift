@@ -3,7 +3,7 @@ import PackageDescription
 
 /// Each archive has an engine (Core) and its screens (UI). They never import one another.
 /// The app only knows the `ArchiveSection` that each UI hands it.
-let archives = ["Messages", "Voicemail", "Contacts", "Notes"]
+let archives = ["Messages", "Voicemail", "Contacts", "Notes", "Calendar"]
 
 let package = Package(
     name: "Archiver",
@@ -31,7 +31,7 @@ let package = Package(
         .target(name: "ArchiverBase", dependencies: ["CSQLCipher"]),
         // What all screens share: the lock, the theme, reminders, settings.
         .target(name: "ArchiverKit", dependencies: ["ArchiverBase"]),
-        .executableTarget(name: "ArchiverApp", dependencies: ["ArchiverKit"] + archives.map { .init(stringLiteral: $0 + "UI") } + ["InsightsUI"]),
+        .executableTarget(name: "ArchiverApp", dependencies: ["ArchiverKit"] + archives.map { .init(stringLiteral: $0 + "UI") } + ["InsightsUI", "VoicemailCore"]),
         // Not an archive: it connects what the archives hand it, and stores nothing of theirs.
         .target(name: "InsightsCore", dependencies: ["ArchiverBase"]),
         .target(name: "InsightsUI", dependencies: ["InsightsCore", "ArchiverKit"]),
@@ -45,12 +45,14 @@ let package = Package(
         .executableTarget(name: "make-notes", dependencies: ["NotesTestSupport"]),
         .executableTarget(name: "make-voicemail", dependencies: ["MadeUpVoicemail"]),
         .executableTarget(name: "make-contacts", dependencies: ["ContactsCore"]),
+        .executableTarget(name: "make-calendar", dependencies: ["CalendarCore"]),
 
-        .testTarget(name: "ArchiverBaseTests", dependencies: ["ArchiverBase", "ArchiverKit", "MessagesCore", "VoicemailCore", "ContactsCore", "NotesCore"]),
+        .testTarget(name: "ArchiverBaseTests", dependencies: ["ArchiverBase", "ArchiverKit", "MessagesCore", "VoicemailCore", "ContactsCore", "NotesCore", "CalendarCore"]),
         .testTarget(name: "MessagesCoreTests", dependencies: ["MessagesCore", "MessagesTestSupport"]),
         .testTarget(name: "NotesCoreTests", dependencies: ["NotesCore", "NotesTestSupport"], resources: [.copy("Apple")]),
         .testTarget(name: "VoicemailCoreTests", dependencies: ["VoicemailCore", "MadeUpVoicemail"]),
         .testTarget(name: "ContactsCoreTests", dependencies: ["ContactsCore"]),
+        .testTarget(name: "CalendarCoreTests", dependencies: ["CalendarCore"]),
     ] + archives.flatMap { name -> [Target] in [
         .target(name: name + "Core", dependencies: ["ArchiverBase", "CSQLCipher"]),
         .target(name: name + "UI", dependencies: [.init(stringLiteral: name + "Core"), "ArchiverKit"]),

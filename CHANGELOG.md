@@ -1,5 +1,26 @@
 # Changes
 
+## 0.4.0 (not released yet)
+**New**
+- Calls are an applet of their own, with an overview, lists and search. They stay in one archive with Messages.
+- Calendar and Reminders: every event and reminder, with earlier versions and deleted ones.
+- Search looks inside pictures, scans, audio messages and voice memos. Calls are searched too.
+- A restore test, by itself once a month and whenever you like: brings your backup back into a temporary folder and compares it.
+- Large Files in Messages: the biggest photos, videos and files, and which are safe to delete from Messages.
+- Service numbers: correct a name or a group.
+- Reactions sit on the message, and group chats say who joined, left or changed the name.
+- People you deleted from Contacts keep their name in Messages, Calls and Voicemail.
+
+**Better**
+- Home says so if your backup is in a cloud drive and not encrypted.
+- Your corrections in Insights and Service Numbers are part of the backup.
+- Backups in iCloud Drive join their small files into larger ones.
+- Search says how much it found, instead of stopping at 25.
+- VoiceOver reads who wrote a message, its reactions, and every filter.
+
+**Good to know**
+- The Messages archive gets a small upgrade when this version first opens it. Archiver 0.3 and older cannot open it after that.
+
 ## 0.3.0
 - Messages sorts service numbers by itself: codes, money, deliveries, appointments, offers and others. It shows the name a short number gives itself, next to the number.
 - They can be kept out of Conversations.

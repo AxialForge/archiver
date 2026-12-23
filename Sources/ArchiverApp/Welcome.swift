@@ -88,11 +88,11 @@ private struct Tour: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let pages = [
         TourPage(id: 0, title: "Deleted there, kept here", text: "Apple's apps show you what is there now. Archiver remembers what was.",
-                 points: ["Messages, voicemails, contacts and notes", "Also after you, or someone else, deleted or changed them", "Apple's apps are only read, never changed"]),
+                 points: ["Messages, voicemails, contacts, notes and calendar", "Also after you, or someone else, deleted or changed them", "Apple's apps are only read, never changed"]),
         TourPage(id: 1, title: "How it works", text: "You switch it on once. After that it runs from the menu bar.",
                  points: ["It looks for anything new every 15 minutes", "New things are added. Nothing is ever taken out", "One backup of everything, wherever you choose"]),
-        TourPage(id: 2, title: "Four applets, one layout", text: "Each one starts with an overview, then its lists, then its settings. Know one and you know them all.",
-                 points: ["Use one, or all four", "Switch another on whenever you like", "Home shows how each one is doing"]),
+        TourPage(id: 2, title: "Five applets, one layout", text: "Each one starts with an overview, then its lists, then its settings. Know one and you know them all.",
+                 points: ["Use one, or all five", "Switch another on whenever you like", "Home shows how each one is doing"]),
         TourPage(id: 3, title: "Find anything, anywhere", text: "One search looks through all of it. Insights puts everything about a person in one timeline.",
                  points: ["Old phone numbers and earlier versions too", "Who you are in touch with, and how that changes", "Worked out on this Mac, and nowhere else"]),
     ]
@@ -198,12 +198,12 @@ private struct Scene: View {
     }
 
     private var applets: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
             ForEach(Array(ArchiveKind.allCases.enumerated()), id: \.element) { n, k in
                 VStack(alignment: .leading, spacing: 8) {
                     AppletIcon(kind: k, size: 34)
                     Text(k.title).font(.headline)
-                    ForEach(["Overview", ["Conversations", "Voicemails", "People", "Notes"][n], "Settings"], id: \.self) { Text($0).font(.system(size: 12)).foregroundStyle(.secondary) }
+                    ForEach(["Overview", ["Conversations", "Voicemails", "People", "Notes", "Events"][n], "Settings"], id: \.self) { Text($0).font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(.background, in: .rect(cornerRadius: 14)).shadow(color: .black.opacity(0.1), radius: 6, y: 2)
                 .opacity(isOn ? 1 : 0).scaleEffect(isOn ? 1 : 0.92).animation(reduceMotion ? nil : .spring(duration: 0.5).delay(Double(n) * 0.1), value: isOn)
@@ -288,13 +288,14 @@ private struct AppletsStep: View {
     @Environment(ShellModel.self) private var model
     @State private var hasDisk = false
     @State private var hasContacts = false
+    @State private var hasCalendar = false
     @State private var problems: [ArchiveKind: String] = [:]
     @State private var isStarting = false
 
     var body: some View {
         @Bindable var w = model.welcome
         let off = model.missing.map(\.kind), wanted = off.filter { w.chosen.contains($0) }
-        let needsDisk = wanted.contains(where: \.needsFullDiskAccess), needsContacts = wanted.contains(.contacts)
+        let needsDisk = wanted.contains(where: \.needsFullDiskAccess), needsContacts = wanted.contains(.contacts), needsCalendar = wanted.contains(.calendar)
         StepPage(title: "What should it keep?", text: "Pick what you want. The rest can be switched on later from Home.") {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), alignment: .top)], spacing: 12) {
                 ForEach(ArchiveKind.allCases) { k in
@@ -305,16 +306,17 @@ private struct AppletsStep: View {
             if MacAccess.mustMove { Label("Move Archiver to your Applications folder first, then open it from there.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
             if needsDisk { AccessRow(kind: nil, allowed: hasDisk) { NSWorkspace.shared.open(MacAccess.fullDiskSettings) } }
             if needsContacts { AccessRow(kind: .contacts, allowed: hasContacts) { model.askForContacts() } }
+            if needsCalendar { AccessRow(kind: .calendar, allowed: hasCalendar) { Task { await model.section(.calendar).allow() } } }
         }
         .task {
             // Notices the permissions as soon as macOS grants them.
             while !Task.isCancelled {
-                (hasDisk, hasContacts) = (MacAccess.hasFullDisk, model.section(.contacts).isAllowed)
+                (hasDisk, hasContacts, hasCalendar) = (MacAccess.hasFullDisk, model.section(.contacts).isAllowed, model.section(.calendar).isAllowed)
                 try? await Task.sleep(for: .seconds(1.5))
             }
         }
         Footer(back: { model.welcome.go(.security) }, skip: isStarting || wanted.isEmpty ? nil : { model.welcome.go(.backup) }, next: { Task { await start(wanted) } },
-               nextTitle: isStarting ? "Starting…" : wanted.isEmpty ? "Next" : "Turn On", canGo: !isStarting && !MacAccess.mustMove && (!needsDisk || hasDisk) && (!needsContacts || hasContacts))
+               nextTitle: isStarting ? "Starting…" : wanted.isEmpty ? "Next" : "Turn On", canGo: !isStarting && !MacAccess.mustMove && (!needsDisk || hasDisk) && (!needsContacts || hasContacts) && (!needsCalendar || hasCalendar))
     }
 
     private func start(_ kinds: [ArchiveKind]) async {
@@ -351,7 +353,7 @@ private struct BackupStep: View {
     @State private var problem: String?
     var body: some View {
         let places = model.places.places
-        StepPage(title: "One backup for everything", text: "Choose a drive or iCloud Drive. All applets go into one folder there, by themselves, every day.", width: 700) {
+        StepPage(title: "One backup for everything", text: "Choose a drive or iCloud Drive. All applets go into one folder there, by themselves. A drive is brought up to date every day, iCloud Drive every week.", width: 700) {
             if let problem { Text(problem).foregroundStyle(.orange) }
             ForEach(places) { PlaceCard(place: $0) }
             if places.isEmpty { AddPlaceMenu(problem: $problem, asButtons: true) } else { AddPlaceMenu(problem: $problem).fixedSize() }

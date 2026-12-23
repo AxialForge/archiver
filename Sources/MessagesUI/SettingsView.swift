@@ -47,9 +47,7 @@ struct SettingsView: View {
 
 private struct SecuritySection: View {
     var body: some View {
-        Section { RecoveryKeyRow() } header: { Text("Security") } footer: {
-            Text("Archiver's recovery key opens this archive too, so you only need to keep that one. The lock and the theme are in Archiver's settings, on the home screen.").formFooter()
-        }
+        Section { if SecurityLevel.current == .full { RecoveryKeyRow() } } header: { Text("Security") } footer: { KeyFootnote() }
     }
 }
 

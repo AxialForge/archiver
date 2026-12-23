@@ -34,8 +34,8 @@ struct MainView: View {
             switch model.section {
             case .home: HomeView()
             case .conversations: ConversationsView()
-            case .calls: CallsView()
             case .media: GalleryView()
+            case .large: LargeFilesView()
             case .merge: MergeView()
             case .settings: SettingsView()
             }
@@ -52,6 +52,7 @@ struct MainView: View {
         .sheet(item: $model.mergeRequest.loaded) { MergeConfirm(items: $0.value) }
         .alert("That did not work", isPresented: $model.actionProblem.isPresent) {} message: { Text(model.actionProblem ?? "") }
         .sheet(item: $model.labelEdit) { LabelEditor(edit: $0) }
+        .sheet(item: $model.renaming) { RenameService(item: $0) }
         .sheet(item: $model.export) { ExportView(export: $0) }
         .alert("The file could not be opened", isPresented: $model.openProblem.isPresent) {} message: { Text(model.openProblem ?? "") }
     }

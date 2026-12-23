@@ -47,7 +47,10 @@ final class RestoreAllModel {
             case .failed(let text): found[i].state = .failed(text)
             }
         }
-        if isFinished { self.key = "" }
+        if isFinished {
+            KeyRing.shared.restoreExtras(from: BackupLayout.folders(in: place), typed: key)
+            self.key = ""
+        }
     }
 }
 
@@ -59,7 +62,7 @@ struct RestoreAllView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Restore from a backup").font(.title2.bold())
             if restore.nothingMissing {
-                Text("All four archives are already set up on this Mac. To go back to an earlier state of one, open it and choose Backup.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("Every applet is already set up on this Mac. To go back to an earlier day, use the Backup screen.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
             } else { steps }
         }

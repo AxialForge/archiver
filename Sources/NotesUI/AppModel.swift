@@ -72,7 +72,7 @@ final class AppModel {
     /// Kept apart from the sheet: when the app quits, macOS closes the sheet before asking whether it may.
     @ObservationIgnored private(set) var latestRestore: RestoreModel?
 
-    @ObservationIgnored private var reader: ArchiveReader?
+    @ObservationIgnored private(set) var reader: ArchiveReader?
     @ObservationIgnored private(set) var media: MediaReader?
     @ObservationIgnored private let options = LaunchOptions.current
     @ObservationIgnored private var starting: Task<Void, Never>?

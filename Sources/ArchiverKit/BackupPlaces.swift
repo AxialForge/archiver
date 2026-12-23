@@ -102,7 +102,7 @@ public enum BackupLayout {
         let note = home.appendingPathComponent("Read Me.txt")
         if !FileManager.default.fileExists(atPath: note.path) {
             try? Data("""
-                This is the backup of Archiver: messages, voicemail, contacts and notes.
+                This is the backup of Archiver: messages, voicemail, contacts, notes and calendar.
 
                 Keep the whole folder together. To bring everything back, install Archiver on a Mac,
                 choose "Restore from a backup" and pick this folder.
@@ -132,7 +132,7 @@ public enum BackupLayout {
     }()
 }
 
-/// One backup at a time, so that four archives do not fight over one drive.
+/// One backup at a time, so that five archives do not fight over one drive.
 @MainActor
 public final class BackupTurn {
     public static let shared = BackupTurn()
@@ -158,8 +158,10 @@ public struct BackupStatus: Equatable, Sendable {
 }
 
 /// Opens one of the app's own screens from inside an archive.
-@MainActor public enum AppRoutes { public static var openBackups: () -> Void = {} }
+
 
 public enum MacPower {
-    public static var isOnBattery: Bool { IOPSGetProvidingPowerSourceType(IOPSCopyPowerSourcesInfo()?.takeRetainedValue())?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey }
+    /// The demo does everything right away, so that it can be tried anywhere.
+    public static var isOnBattery: Bool { StartOptions.current.demo == nil && isUnplugged }
+    private static var isUnplugged: Bool { IOPSGetProvidingPowerSourceType(IOPSCopyPowerSourcesInfo()?.takeRetainedValue())?.takeUnretainedValue() as String? == kIOPMBatteryPowerKey }
 }

@@ -3,7 +3,7 @@
 # TEST=1 builds "build/test/Archiver Test.app" with its own ID, so a test never meets the real app or its settings.
 set -e -o pipefail
 cd "$(dirname "$0")"
-VERSION=0.3.0 BUILD=3
+VERSION=0.4.0 BUILD=4
 # Its own scratch folder, so it can run next to `swift test`.
 FLAGS=(-c release --product ArchiverApp --scratch-path .build/app)
 [[ -n "$UNIVERSAL" ]] && FLAGS+=(--arch arm64 --arch x86_64)
@@ -38,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <key>NSContactsUsageDescription</key><string>Shows names instead of phone numbers, and keeps an encrypted history of your contacts if you set that up. Contacts is never changed, and nothing is sent anywhere.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Keeps an encrypted history of your events if you set that up. Archiver only reads your calendars. Nothing in them is changed, and nothing is sent anywhere.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Keeps an encrypted history of your reminders if you set that up. Archiver only reads them. Nothing in them is changed, and nothing is sent anywhere.</string>
   <key>NSRemovableVolumesUsageDescription</key><string>$BACKUP</string>
   <key>NSNetworkVolumesUsageDescription</key><string>$BACKUP</string>
   <key>NSFileProviderDomainUsageDescription</key><string>$BACKUP</string>

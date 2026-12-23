@@ -188,7 +188,8 @@ final class AppModel {
     @ObservationIgnored private var naming: Task<Void, Never>?
 
     private func loadNames() async {
-        let book: NameBook = if let home = options.home { .demo(home: home) } else { await .load() }
+        var book: NameBook = if let home = options.home { .demo(home: home) } else { await .load() }
+        book.past = await PastNames.load()
         // Names that come after locking are not kept, and are read again.
         if !lock.isLocked { (names, hasNames) = (book, true) }
     }

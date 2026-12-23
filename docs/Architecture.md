@@ -19,8 +19,17 @@ Not an archive. Each section hands out an `InsightFeed`: who, when and which way
 ## Search and summaries
 `find` and `activity` in `ArchiveSection`. `find` returns `FoundItem`s, and the applet gets its own back in `reveal`. The search field stays one view on Home while results replace the page below it. A second field would lose what is being typed.
 
+## Calls
+`CallsApplet` gives calls their own card, screens and search results. The data stays in the archive of Messages: splitting it would mean converting real archives, and chats show their calls too. Switching between the two screens must not close the section (`ShellModel.owner`).
+
+## Restore test
+`BackupModel.rehearse` restores the newest point into a temporary folder. The key has to come from the file next to the backup (`KeyRing.backupKey`), as on a new Mac. Stopped, unplugged or no room is no result. A good one also counts as a check of the whole restore point.
+
+## Words in files
+`WordsIndex` maps a file's SHA-256 to its words, in a sealed file outside the archives. It can always be made again, so it is not backed up and needs no archive format. `WordsModel` reads one file at a time, pictures first.
+
 ## Service numbers
-`ServiceSorter` works out who an automatic sender is and what for, from its latest texts, each time the lists are read. Nothing is stored, so its rules can change freely. Names are claims made by the sender: show the number with them, and never name spam.
+`ServiceSorter` works out who an automatic sender is and what for, from its latest texts, each time the lists are read. Only the owner's corrections are stored (`ServiceFixes`, a sealed file outside the archive), so its rules can change freely. Names are claims made by the sender: show the number with them, and never name spam.
 
 ## Never change
 - An existing `schema` step. Add a new one.

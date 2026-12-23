@@ -13,13 +13,15 @@ Get the `.dmg` from the [latest release](https://github.com/AxialForge/archiver/
 
 **Only want one part?** Each is also an app of its own: [Message Archiver](https://github.com/AxialForge/message-archiver), [Voicemail Archiver](https://github.com/AxialForge/voicemail-archiver), [Contacts Archiver](https://github.com/AxialForge/contacts-archiver) and [Notes Archiver](https://github.com/AxialForge/notes-archiver).
 
-## The four applets
+## The applets
 | | Keeps |
 | --- | --- |
-| **Messages** | iMessage, SMS and RCS chats with photos and files, deleted and edited messages it saw in time, and the call log |
+| **Messages** | iMessage, SMS and RCS chats with photos and files, deleted and edited messages it saw in time, and who joined or left a group |
+| **Calls** | Phone and FaceTime calls, long after macOS forgets them |
 | **Voicemail** | Every recording from the Mac's Phone app, with transcripts, also after it is deleted there |
 | **Contacts** | Every card with its earlier versions, and the ones that were deleted |
 | **Notes** | Apple Notes with the history of each note, and Voice Memos |
+| **Calendar** | Events and reminders, with earlier versions and deleted ones |
 
 Set up only the ones you want. Each is a separate encrypted archive, so one can never damage another.
 
@@ -30,9 +32,9 @@ Set up only the ones you want. Each is a separate encrypted archive, so one can 
 ## What it does
 - **Archives by itself** from the menu bar, after sleep and at login. Checks only add.
 - **Sorts service numbers** in Messages: codes, bills, deliveries, reminders and offers, with names instead of digits.
-- **Finds it again:** one search across everything. Play, compare earlier versions, export.
+- **Finds it again:** one search across everything, also words in pictures, scans and recordings. Play, compare earlier versions, export.
 - **Tells you whether everything is safe:** archived, backed up, and recoverable.
-- **One backup of everything,** in the places you choose. It checks the backup, repairs it, and brings it all back on a new Mac.
+- **One backup of everything,** in the places you choose. It checks the backup, repairs it, tries out a restore every month, and brings it all back on a new Mac.
 - **Three security levels:** none, app lock with Touch ID, or full encryption with one recovery key.
 
 ## Coming from the separate apps?

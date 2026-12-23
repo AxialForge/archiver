@@ -49,6 +49,7 @@ extension AppModel: ArchiveSection {
         if backup.needsReread(place) { await backup.verify(place) }
     }
     func verifyBackup(_ place: UUID) async { if phase == .ready { await backup.verify(place) } }
+    func rehearse(_ place: UUID) async -> Rehearsal? { phase == .ready ? await backup.rehearse(place) : nil }
     func cancelBackup() { backup.cancel() }
     func readBackups() async { if phase == .ready { await backup.readAll() } }
 

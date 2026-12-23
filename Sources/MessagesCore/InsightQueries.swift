@@ -20,6 +20,23 @@ extension Archive {
         return f
     }
 
+    public func callTimes(since: Int64) throws -> [Int64] { try db.rows("SELECT started_at FROM call WHERE started_at >= ?", [.int(since)]) { $0.int(0) } }
+
     /// When things happened, for the summary on the home screen.
     public func activity(since: Int64) throws -> [Int64] { try db.rows("SELECT sent_at FROM message WHERE sent_at >= ? AND item_type = 0 AND react_type NOT BETWEEN 2000 AND 3999", [.int(since)]) { $0.int(0) } }
+
+    /// Every saved file with what tells its type.
+    public func savedFiles() throws -> [(sha256: String, size: Int64, name: String, mime: String?)] {
+        try db.rows("""
+            SELECT f.sha256, f.size, CASE WHEN f.path = '' THEN t.name ELSE f.path END, t.mime FROM attachment_file f JOIN attachment t ON t.id = f.attachment_id
+            WHERE t.name NOT LIKE '%.pluginPayloadAttachment' GROUP BY f.sha256
+            """) { ($0.text(0) ?? "", $0.int(1), $0.text(2) ?? "", $0.text(3)) }
+    }
+    /// The messages a file came with.
+    public func messages(withFile sha256: String) throws -> [(guid: String, conversation: Int64, sentAt: Int64)] {
+        try db.rows("""
+            SELECT DISTINCT m.guid, a.conversation_id, m.sent_at FROM attachment_file f JOIN attachment t ON t.id = f.attachment_id JOIN message m ON m.guid = t.message_guid JOIN address a USING (chat_key)
+            WHERE f.sha256 = ? ORDER BY m.sent_at DESC
+            """, [.text(sha256)]) { ($0.text(0) ?? "", $0.int(1), $0.int(2)) }
+    }
 }

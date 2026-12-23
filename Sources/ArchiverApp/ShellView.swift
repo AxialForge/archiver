@@ -13,6 +13,7 @@ struct ShellView: View {
                 if model.welcome.isOpen { WelcomeView() } else { switch model.screen {
                 case .home: HomeView()
                 case .settings: AppSettingsView().toolbar { HomeButton() }
+                case .calls: if let c = model.callsApplet { c.callScreens.navigationTitle("Calls").toolbar { HomeButton() } }
                 case .insights: InsightsView(model.insights).toolbar { HomeButton() }
                 case .backups: BackupsView().toolbar { HomeButton() }
                 case .archive(let kind): model.section(kind).screens.navigationTitle(kind.title).toolbar { HomeButton() }.id(kind)

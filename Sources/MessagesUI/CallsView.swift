@@ -2,9 +2,36 @@ import MessagesCore
 import SwiftUI
 
 struct CallsView: View {
-    enum Kind: String, CaseIterable, Identifiable { case all = "All types", missed = "Missed", phone = "Phone", facetime = "FaceTime"; var id: Self { self } }
+    enum Kind: String, CaseIterable, Identifiable {
+        case all, missed, phone, facetime
+        var id: Self { self }
+        var title: String {
+            switch self {
+            case .all: "All Calls"
+            case .missed: "Missed"
+            case .phone: "Phone"
+            case .facetime: "FaceTime"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .all: "list.bullet"
+            case .missed: "phone.arrow.down.left"
+            case .phone: "phone"
+            case .facetime: "video"
+            }
+        }
+        func includes(_ c: CallItem) -> Bool {
+            switch self {
+            case .all: true
+            case .missed: c.isMissed
+            case .phone: c.isPhone
+            case .facetime: c.type.hasPrefix("FaceTime")
+            }
+        }
+    }
+    let kind: Kind
     @Environment(AppModel.self) private var model
-    @State private var kind = Kind.all
     @State private var query = ""
     @State private var selection: Set<CallItem.ID> = []
     @State private var order: [CallOrder] = [CallOrder(field: .when, order: .reverse)]
@@ -15,7 +42,7 @@ struct CallsView: View {
             CallTable(rows: shown, selection: $selection, order: $order)
                 .task(id: model.revealedCall) {
                     guard let call = model.revealedCall else { return }
-                    (kind, query, selection) = (.all, "", [call])
+                    (query, selection) = ("", [call])
                     model.revealedCall = nil
                     try? await Task.sleep(for: .milliseconds(100)) // the table first has to have its rows
                     scroll.scrollTo(call, anchor: UnitPoint(x: 0, y: 0.5))
@@ -23,24 +50,15 @@ struct CallsView: View {
         }
             .overlay { if shown.isEmpty { ContentUnavailableView("No calls to show", systemImage: "phone", description: Text(model.library.calls.isEmpty ? "The log grows with every check." : "Try another filter.")) } }
             .searchable(text: $query, prompt: "Name, number or place")
-            .navigationTitle("Calls")
+            .navigationTitle(kind.title)
             .navigationSubtitle(shown.count == model.library.calls.count ? Format.count(shown.count, "call", "calls") : "\(shown.count.formatted()) of \(Format.count(model.library.calls.count, "call", "calls"))")
-            .toolbar { CallToolbar(kind: $kind) }
+            .toolbar { CallToolbar() }
     }
 
     private var rows: [CallItem] {
-        let words = query.trimmingCharacters(in: .whitespaces), digits = words.filter(\.isNumber)
-        let looksLikeNumber = digits.count >= 3 && !words.contains(where: \.isLetter)
+        let words = query.trimmingCharacters(in: .whitespaces)
         return model.library.calls.filter { c in
-            guard model.callScope.includes(c.category), model.callLabelFilter.includes(c.label) else { return false }
-            switch kind {
-            case .all: break
-            case .missed: guard c.isMissed else { return false }
-            case .phone: guard c.isPhone else { return false }
-            case .facetime: guard c.type.hasPrefix("FaceTime") else { return false }
-            }
-            return words.isEmpty || c.name.localizedStandardContains(words) || c.address.localizedStandardContains(words)
-                || looksLikeNumber && c.address.filter(\.isNumber).contains(digits) || c.fields["ZLOCATION"]?.localizedStandardContains(words) == true
+            model.callScope.includes(c.category) && model.callLabelFilter.includes(c.label) && kind.includes(c) && (words.isEmpty || c.matches(words))
         }.sorted(using: order)
     }
 }
@@ -159,7 +177,6 @@ struct SpamButtons: View {
 }
 
 private struct CallToolbar: ToolbarContent {
-    @Binding var kind: CallsView.Kind
     @Environment(AppModel.self) private var model
 
     var body: some ToolbarContent {
@@ -167,7 +184,6 @@ private struct CallToolbar: ToolbarContent {
         ToolbarItemGroup {
             ScopePicker(scope: $model.callScope, count: { s in model.library.calls.count { s.includes($0.category) && model.callLabelFilter.includes($0.label) } })
             LabelPicker(filter: $model.callLabelFilter)
-            Picker("Type", selection: $kind) { ForEach(CallsView.Kind.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.menu)
             ColumnMenu()
         }
     }
@@ -181,7 +197,7 @@ struct ScopePicker: View {
         Picker("Senders", selection: $scope) {
             ForEach(AppModel.Scope.allCases) { Text("\($0.rawValue) (\(count($0).formatted()))").tag($0) }
         }
-        .pickerStyle(.menu).help("Unknown: not in Contacts, and you never wrote to or called them")
+        .pickerStyle(.menu).accessibilityLabel("Senders").help("Unknown: not in Contacts, and you never wrote to or called them")
     }
 }
 

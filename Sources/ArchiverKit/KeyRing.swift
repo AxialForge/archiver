@@ -171,9 +171,40 @@ public final class KeyRing {
 
     /// Next to a backup, so that the backup and the recovery key are all it takes.
     /// Throws if it does not have the key of `archive`, whose backup it is for.
+    /// The key of one archive as the files next to a backup give it, with the recovery key if they are sealed. Changes nothing.
+    public func backupKey(for id: String, near: [URL]) -> String? {
+        for found in near.flatMap({ KeyFile.all(in: $0) }) { if let entry = (found.plain ?? key.flatMap(found.open))?[id] { return entry.key } }
+        return nil
+    }
+
+    // MARK: Small things that go along
+
+    /// What else belongs in a backup but is in no archive, such as corrections. Each part of the app hands in its own.
+    public static var extras: [String: (save: () -> Data?, restore: (Data) -> Void)] = [:]
+    private static let extrasName = "Archiver Extras.json"
+    private struct Extras: Codable { var format = 1, sealed: Data?, plain: [String: Data]? }
+
+    private func writeExtras(into place: URL) {
+        let all = Self.extras.compactMapValues { $0.save() }
+        guard !all.isEmpty else { return }
+        let out = isPlain ? Extras(plain: all) : Extras(sealed: key.flatMap { try? SealedFile.seal(all, key: $0) })
+        guard out.plain != nil || out.sealed != nil, let data = try? JSONEncoder().encode(out) else { return }
+        try? data.write(to: place.appendingPathComponent(Self.extrasName), options: .atomic)
+    }
+    /// After a restore on a new Mac. Parts that already have something of their own ignore it.
+    public func restoreExtras(from places: [URL], typed: String) {
+        for place in places {
+            guard let data = try? Data(contentsOf: place.appendingPathComponent(Self.extrasName)), let found = try? JSONDecoder().decode(Extras.self, from: data) else { continue }
+            guard let all = found.plain ?? found.sealed.flatMap({ box in (RecoveryKey(typed) ?? key).flatMap { SealedFile.open([String: Data].self, box, key: $0) } }) else { continue }
+            for (name, value) in all { Self.extras[name]?.restore(value) }
+            return
+        }
+    }
+
     public func writeCopy(into place: URL, with archive: String? = nil) async throws {
         guard let file, state == .open, archive.map({ keys[$0] != nil }) ?? true else { throw NoKeyFile() }
         try await Task.detached { try file.write(to: place.appendingPathComponent(file.fileName)) }.value
+        writeExtras(into: place)
     }
     public struct NoKeyFile: Error {}
 

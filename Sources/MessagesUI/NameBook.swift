@@ -8,6 +8,10 @@ struct NameBook: Equatable, Sendable {
     private var entries: [String: Entry] = [:]
     /// Everyone whose card has the address, if that is more than one name. A home phone, for example.
     private var owners: [String: Set<String>] = [:]
+    /// What the owner said about service numbers, by sender key.
+    var services: [String: ServiceFix] = [:]
+    /// People who are no longer in Contacts. Only for showing a name.
+    var past: [String: String] = [:] { didSet { past = Dictionary(past.map { (Archive.senderKey($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }) } }
     func owners(of handle: String) -> Set<String> { owners[Archive.senderKey(handle)] ?? [] }
 
     func name(for handle: String) -> String? { entries[Archive.senderKey(handle)]?.name }
@@ -15,7 +19,7 @@ struct NameBook: Equatable, Sendable {
     func card(for handle: String) -> String? { entries[Archive.senderKey(handle)]?.card }
     /// A card for a business, not a person.
     func isCompany(_ handle: String) -> Bool { entries[Archive.senderKey(handle)]?.isCompany ?? false }
-    func label(for handle: String) -> String { name(for: handle) ?? Format.phone(handle) }
+    func label(for handle: String) -> String { name(for: handle) ?? past[Archive.senderKey(handle)] ?? Format.phone(handle) }
 
     func title(_ title: String?, addresses: [String], participants: [String]) -> String {
         if let title, !title.isEmpty { return title }

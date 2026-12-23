@@ -26,7 +26,7 @@ struct HomeView: View {
             }
         }
         // New things from a check show up without leaving the screen.
-        .onChange(of: model.isChecking) { if !model.isChecking { Task { await model.loadSummaries() } } }
+        .onChange(of: model.isChecking) { if !model.isChecking { Task { await model.loadSummaries(isNew: true) } } }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { Task { await model.checkAll() } } label: { if model.isChecking { ProgressView().controlSize(.small) } else { Label("Check Everything", systemImage: "arrow.clockwise") } }
@@ -48,7 +48,10 @@ struct HomeView: View {
                         Notice(symbol: "exclamationmark.2", title: "\(kind.oldName) is still running", detail: "Archiver looks after this archive now. Turn off Start at login in \(kind.oldName), then quit it.") { EmptyView() }
                     }
                 }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) { ForEach(model.sections, id: \.kind) { AppletCard(section: $0) } }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible())], spacing: 14) { ForEach(model.sections, id: \.kind) { s in
+                    AppletCard(section: s)
+                    if let c = s as? any CallsApplet, s.state == .ready { CallsCard(applet: c) }
+                } }
                 if model.hasInsights { InsightsCard() }
                 if !model.ready.isEmpty { FlowStrip() }
             }
@@ -67,12 +70,15 @@ private struct Header: View {
             Image(systemName: isNew ? "archivebox.fill" : next == nil ? "checkmark.shield.fill" : "exclamationmark.shield.fill").font(.system(size: 34))
                 .foregroundStyle(isNew ? .secondary : next == nil ? Color.green : .orange).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(isNew ? "Choose what to keep" : next?.title ?? "Everything is safe").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                Text(isNew ? "Switch on an applet to begin." : next?.detail ?? "Kept, backed up, and up to date.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(isNew ? "Choose what to keep" : next?.title ?? (model.isReadableInCloud ? "Everything is kept and backed up" : "Everything is safe")).font(.title.bold()).accessibilityAddTraits(.isHeader)
+                Text(isNew ? "Switch on an applet to begin." : next?.detail ?? (model.isReadableInCloud ? "Your cloud backup is not encrypted, as you chose." : "Kept, backed up, and up to date.")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if isNew { Button("Restore from a Backup…") { model.isRestoring = true } }
-            else if let next { Button(next.button, action: next.action).controlSize(.large) }
+            else if let next {
+                if let keep = next.keep { Button("Keep It This Way", action: keep).controlSize(.large) }
+                Button(next.button, action: next.action).controlSize(.large)
+            }
         }
     }
 }
@@ -85,7 +91,7 @@ struct SearchField: View {
         @Bindable var model = model
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField("Search messages, voicemails, contacts and notes", text: $model.query).textFieldStyle(.plain).font(.system(size: 16)).focused($isFocused)
+            TextField("Search everything", text: $model.query).textFieldStyle(.plain).font(.system(size: 16)).focused($isFocused)
             if model.isSearching { ProgressView().controlSize(.small) }
             if !model.query.isEmpty { Button("Clear", systemImage: "xmark.circle.fill") { model.clearSearch(); isFocused = true }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary) }
         }
@@ -97,18 +103,28 @@ struct SearchField: View {
     }
 }
 
-private struct AppletCard: View {
-    let section: any ArchiveSection
+private struct CallsCard: View {
+    let applet: any CallsApplet
     @Environment(ShellModel.self) private var model
+    var body: some View {
+        CardFrame(symbol: CallsLook.symbol, tint: CallsLook.tint, title: CallsLook.title) { model.show(.calls) } status: {
+            if let n = model.calls.activity?.week, n > 0 { Text("+\(n.formatted()) this week").font(.callout).foregroundStyle(.secondary) }
+        } content: { ReadyContent(facts: applet.callFacts, activity: model.calls.activity, latest: model.calls.latest, tint: CallsLook.tint) }
+    }
+}
+
+private struct CardFrame<Status: View, Content: View>: View {
+    let symbol: String, tint: Color, title: String, open: () -> Void
+    @ViewBuilder let status: Status
+    @ViewBuilder let content: Content
     @State private var isHovering = false
 
     var body: some View {
-        let kind = section.kind
-        Button { model.show(.archive(kind)) } label: {
+        Button(action: open) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    AppletIcon(kind: kind, size: 36)
-                    Text(kind.title).font(.title3.bold())
+                    AppletIcon(symbol: symbol, tint: tint, size: 36)
+                    Text(title).font(.title3.bold())
                     Spacer()
                     status
                 }
@@ -117,6 +133,38 @@ private struct AppletCard: View {
             .padding(16).background(.quaternary.opacity(isHovering ? 0.8 : 0.5), in: .rect(cornerRadius: 14)).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isHovering = $0 }.accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+    }
+}
+
+/// How much, how it has been going, and the newest one.
+private struct ReadyContent: View {
+    let facts: [SectionFact], activity: Activity?, latest: LatestItem?, tint: Color
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .bottom, spacing: 16) {
+                if let first = facts.first {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(first.value).font(.system(size: 30, weight: .bold)).monospacedDigit()
+                        Text(([first.label] + facts.dropFirst().filter { $0.value != "0" }.map { "\($0.value) \($0.label)" }).joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                if let a = activity, !a.isEmpty { Sparkline(activity: a, color: tint).frame(width: 110, height: 34) }
+            }
+            if let l = latest {
+                HStack(spacing: 6) { Text(l.text).fontWeight(.medium); Text(l.detail.replacingOccurrences(of: "\n", with: " ")).foregroundStyle(.secondary) }.font(.callout).lineLimit(1)
+            }
+        }
+    }
+}
+
+private struct AppletCard: View {
+    let section: any ArchiveSection
+    @Environment(ShellModel.self) private var model
+
+    var body: some View {
+        let kind = section.kind
+        CardFrame(symbol: kind.symbol, tint: kind.tint, title: kind.title) { model.show(.archive(kind)) } status: { status } content: { content }
     }
 
     @ViewBuilder private var status: some View {
@@ -133,22 +181,7 @@ private struct AppletCard: View {
 
     @ViewBuilder private var content: some View {
         switch section.state {
-        case .ready:
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .bottom, spacing: 16) {
-                    if let first = section.facts.first {
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(first.value).font(.system(size: 30, weight: .bold)).monospacedDigit()
-                            Text(([first.label] + section.facts.dropFirst().filter { $0.value != "0" }.map { "\($0.value) \($0.label)" }).joined(separator: ", ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    if let a = model.activity[section.kind], !a.isEmpty { Sparkline(activity: a, color: section.kind.tint).frame(width: 110, height: 34) }
-                }
-                if let l = model.latest[section.kind] {
-                    HStack(spacing: 6) { Text(l.text).fontWeight(.medium); Text(l.detail.replacingOccurrences(of: "\n", with: " ")).foregroundStyle(.secondary) }.font(.callout).lineLimit(1)
-                }
-            }
+        case .ready: ReadyContent(facts: section.facts, activity: model.activity[section.kind], latest: model.latest[section.kind], tint: section.kind.tint)
         case .setup(let found): Text(found ? "\(section.kind.oldName) already has an archive on this Mac." : section.kind.keeps.joined(separator: "\n")).font(.callout).foregroundStyle(.secondary)
         case .starting: EmptyView()
         case .needsKey: Text("Needs its recovery key.").foregroundStyle(.secondary)

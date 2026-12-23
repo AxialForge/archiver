@@ -10,6 +10,7 @@ extension ArchiveKind {
         case .voicemail: ["Every recording in the Phone app", "Transcripts, also for voicemails that came without one", "Voicemails you or your carrier delete later"]
         case .contacts: ["Every card, with its photo", "Each earlier number, address and name", "People you delete"]
         case .notes: ["Every note, with its earlier versions", "Pictures, scans and drawings", "Voice Memos"]
+        case .calendar: ["Every event and reminder", "Each earlier time, place and title", "What you or others delete"]
         }
     }
     /// Which of Apple's apps it reads.
@@ -19,6 +20,7 @@ extension ArchiveKind {
         case .voicemail: "Phone"
         case .contacts: "Contacts"
         case .notes: "Notes and Voice Memos"
+        case .calendar: "Calendar and Reminders"
         }
     }
     /// What should be right in Apple's app before the first check.
@@ -28,9 +30,10 @@ extension ArchiveKind {
         case .voicemail: "Your voicemails have to show up in the Mac's Phone app. If not, turn on Phone & FaceTime in iCloud on your iPhone."
         case .contacts: "History starts at the first check. What changed before that cannot be found."
         case .notes: "Open Notes and Voice Memos once, so that everything from iCloud is on this Mac."
+        case .calendar: "History starts at the first check. Open Calendar once before it, so that every account is on this Mac."
         }
     }
-    public var needsFullDiskAccess: Bool { self != .contacts }
+    public var needsFullDiskAccess: Bool { self != .contacts && self != .calendar }
 }
 
 public enum MacAccess {
@@ -138,10 +141,10 @@ public struct AccessRow: View {
     public var body: some View {
         let isDisk = kind?.needsFullDiskAccess ?? true
         HStack(spacing: 14) {
-            Image(systemName: allowed ? "checkmark.circle.fill" : isDisk ? "externaldrive.badge.person.crop" : "person.crop.circle").font(.title2).foregroundStyle(allowed ? .green : .secondary).frame(width: 30)
+            Image(systemName: allowed ? "checkmark.circle.fill" : isDisk ? "externaldrive.badge.person.crop" : kind == .calendar ? "calendar" : "person.crop.circle").font(.title2).foregroundStyle(allowed ? .green : .secondary).frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(isDisk ? "Full Disk Access" : "Access to Contacts").fontWeight(.semibold)
-                Text(allowed ? "Allowed." : isDisk ? "macOS keeps messages, voicemail and notes behind this one switch. Turn on Archiver in the list. If macOS asks, let it quit and reopen Archiver: it continues here." : "macOS asks you once.")
+                Text(isDisk ? "Full Disk Access" : "Access to \(kind?.source ?? "")").fontWeight(.semibold)
+                Text(allowed ? "Allowed." : isDisk ? "macOS keeps messages, voicemail and notes behind this one switch. Turn on Archiver in the list. If macOS asks, let it quit and reopen Archiver: it continues here." : kind == .calendar ? "macOS asks you twice, once for each." : "macOS asks you once.")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
@@ -152,11 +155,12 @@ public struct AccessRow: View {
 }
 
 public struct AppletIcon: View {
-    let kind: ArchiveKind, size: CGFloat
-    public init(kind: ArchiveKind, size: CGFloat) { (self.kind, self.size) = (kind, size) }
+    let symbol: String, tint: Color, size: CGFloat
+    public init(kind: ArchiveKind, size: CGFloat) { self.init(symbol: kind.symbol, tint: kind.tint, size: size) }
+    public init(symbol: String, tint: Color, size: CGFloat) { (self.symbol, self.tint, self.size) = (symbol, tint, size) }
     public var body: some View {
-        Image(systemName: kind.symbol).font(.system(size: size * 0.44, weight: .medium)).foregroundStyle(.white)
-            .frame(width: size, height: size).background(kind.tint.gradient, in: .rect(cornerRadius: size * 0.24)).accessibilityHidden(true)
+        Image(systemName: symbol).font(.system(size: size * 0.44, weight: .medium)).foregroundStyle(.white)
+            .frame(width: size, height: size).background(tint.gradient, in: .rect(cornerRadius: size * 0.24)).accessibilityHidden(true)
     }
 }
 

@@ -27,6 +27,8 @@ public struct BackupSet: Equatable, Sendable {
     struct Pack: Codable, Equatable {
         struct Entry: Codable, Equatable { let name: String, offset: Int64, size: Int64 }
         let sha256: String, size: Int64, entries: [Entry]
+        /// Set when this pack was made from smaller ones, in Unix seconds. Older versions of the app ignore it.
+        var combinedAt: Int64?
     }
 
     public let folder: URL
@@ -106,6 +108,8 @@ public struct BackupSet: Equatable, Sendable {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(ending) }.sorted()
     }
 
+    static func list(of pack: URL) -> URL { pack.deletingPathExtension().appendingPathExtension("json") }
+
     /// Packs whose file is really there, with its full size.
     func packs() -> [(url: URL, pack: Pack)] {
         names(in: packsFolder, ending: ".json").compactMap { name in
@@ -114,6 +118,27 @@ public struct BackupSet: Equatable, Sendable {
                   Files.size(file) == pack.size else { return nil }
             return (file, pack)
         }
+    }
+
+    /// False if a cloud drive has moved the contents off this Mac. Reading them would download them again.
+    static func isLocal(_ url: URL) -> Bool {
+        #if canImport(Darwin)
+        var s = stat()
+        return lstat(url.path, &s) == 0 && s.st_flags & UInt32(SF_DATALESS) == 0
+        #else
+        return true
+        #endif
+    }
+
+    /// False while iCloud still has to upload it. Other drives do not say.
+    static func isUploaded(_ url: URL) -> Bool {
+        #if canImport(Darwin)
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        return (try? fresh.resourceValues(forKeys: [.ubiquitousItemIsUploadedKey]))?.ubiquitousItemIsUploaded ?? true
+        #else
+        return true
+        #endif
     }
 
     /// Everything the backup holds, in bytes.

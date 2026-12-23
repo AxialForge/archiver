@@ -65,7 +65,7 @@ public struct SafetyReport: Equatable, Sendable {
         let current = elsewhere.filter { b in b.verifiedThrough.map { $0 <= now && Int64($0.timeIntervalSince1970 * 1000) > f.lastChangeAt } ?? false }
         if current.isEmpty { return no("No backup that was checked has it yet. Click Back Up Now under Backup.") }
         let recent = current.filter { b in b.verifiedAt.map { $0 <= now && now.timeIntervalSince($0) < verifyAge } ?? false }
-        if recent.isEmpty { return no("The backup has not been checked in the last 30 days. Click Verify under Backup.") }
+        if recent.isEmpty { return no("The backup has not been checked in the last 30 days. Click Check on the Backup screen.") }
         guard let good = recent.first(where: \.isUploaded) else { return no("The backup is still uploading to \(recent[0].name).") }
         return .init(kind: .backup, passed: true, detail: "It is in the backup on \(good.name), which was read back and is whole.")
     }

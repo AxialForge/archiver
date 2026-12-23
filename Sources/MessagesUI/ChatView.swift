@@ -34,7 +34,7 @@ extension ChatModel {
             + (details?.firstMessageAt.map { " since " + Date(ms: $0).formatted(.dateTime.month(.abbreviated).year()) } ?? "")]
         if item.isGroup { parts.append("\(item.people) people") }
         if item.addresses.count > 1 { parts.append("\(item.addresses.count) merged") }
-        if let number = item.number { parts.insert("\(number), by its own texts", at: 0) }
+        if let number = item.number { parts.insert("\(number), name taken from its texts", at: 0) }
         return parts.joined(separator: ", ")
     }
 }
@@ -126,19 +126,14 @@ private struct MessageRowView: View {
             if let day = row.day {
                 Text(day).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 8)
             }
-            if row.message.itemType != 0 {
-                Text(notice).font(.system(size: 12)).foregroundStyle(.secondary)
+            if let notice = row.notice {
+                Text("\(notice), \(Format.time(row.message.sentAt))").font(.system(size: 12)).multilineTextAlignment(.center).foregroundStyle(.secondary)
             } else {
                 MessageBubble(row: row, chat: chat, isHighlighted: isHighlighted)
                     .frame(maxWidth: .infinity, alignment: row.message.isFromMe ? .trailing : .leading)
             }
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private var notice: String {
-        if let t = row.message.groupTitle { return "Conversation named “\(t)”" }
-        return "Conversation changed, \(Format.time(row.message.sentAt))"
     }
 }
 
@@ -154,23 +149,39 @@ private struct MessageBubble: View {
                 Text(quote).font(.system(size: 13)).lineLimit(2).foregroundStyle(.secondary).padding(.horizontal, 11).padding(.vertical, 5)
                     .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.separator) }.accessibilityLabel("Reply to: \(quote)")
             }
+            content.overlay(alignment: m.isFromMe ? .topLeading : .topTrailing) {
+                if !row.reactions.isEmpty { ReactionBadges(groups: row.reactions).offset(x: m.isFromMe ? -10 : 10, y: -15) }
+            }
+            .padding(.top, row.reactions.isEmpty ? 0 : 15)
+            HStack(spacing: 4) {
+                Text(meta).accessibilityLabel(m.text.isEmpty && row.sender == nil ? "\(speaker), \(meta)" : meta)
+                if m.editedAt != nil { EditHistoryButton(messageID: m.id, chat: chat) }
+            }
+            .font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 6)
+        }
+        .frame(maxWidth: 440, alignment: m.isFromMe ? .trailing : .leading)
+    }
+
+    /// Bubbles show this by side and color, which VoiceOver cannot see.
+    private var speaker: String { row.message.isFromMe ? "You" : row.sender ?? chat.item.name }
+
+    private var content: some View {
+        let m = row.message
+        return VStack(alignment: m.isFromMe ? .trailing : .leading, spacing: 3) {
             ForEach(row.attachments) { AttachmentView(attachment: $0) }
             if !m.text.isEmpty {
                 Text(m.text).font(.system(size: 15)).textSelection(.enabled).padding(.horizontal, 14).padding(.vertical, 8)
                     .foregroundStyle(!m.isFromMe ? .primary : isSMS ? .white : model.settings.bubbleColor.text)
                     .background(!m.isFromMe ? Palette.received : isSMS ? Palette.sentSMS : model.settings.bubbleColor.fill, in: .rect(cornerRadius: 18))
                     .overlay { if isHighlighted { RoundedRectangle(cornerRadius: 18).strokeBorder(.orange, lineWidth: 2) } }
+                    .accessibilityLabel("\(speaker): \(m.text)")
             } else if row.attachments.isEmpty {
                 Text(placeholder).font(.system(size: 13)).italic().foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 8)
                     .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.separator) }
             }
-            HStack(spacing: 4) {
-                Text(meta)
-                if m.editedAt != nil { EditHistoryButton(messageID: m.id, chat: chat) }
-            }
-            .font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 6)
         }
-        .frame(maxWidth: 440, alignment: m.isFromMe ? .trailing : .leading)
+        // Room for the badges next to a very short message.
+        .frame(minWidth: row.reactions.isEmpty ? nil : CGFloat(26 * row.reactions.count + 20), alignment: m.isFromMe ? .trailing : .leading)
     }
 
     private var placeholder: String {
@@ -185,10 +196,45 @@ private struct MessageBubble: View {
             if let read = m.readAt { parts.append("read \(Format.time(read))") } else if m.deliveredAt != nil { parts.append("delivered") }
         }
         if m.service == "SMS" || m.service == "RCS" { parts.append(m.service!) }
-        if let r = row.reactions { parts.append(r) }
         if m.unsentAt != nil, !m.text.isEmpty { parts.append("unsent, kept here") }
         if m.deletedSeenAt != nil { parts.append("deleted from Messages, kept here") }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// On the corner of the bubble, as in Messages. A click says who.
+private struct ReactionBadges: View {
+    let groups: [ReactionGroup]
+    @State private var isShown = false
+    private var spoken: String { groups.map(\.spoken).joined(separator: ", ") }
+
+    var body: some View {
+        Button { isShown = true } label: {
+            HStack(spacing: 5) {
+                ForEach(groups) { g in
+                    HStack(spacing: 2) {
+                        Self.symbol(g)
+                        if g.people.count > 1 { Text(g.people.count.formatted()).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+            .font(.system(size: 13)).padding(.horizontal, 7).frame(height: 24)
+            .background(Color(nsColor: .controlBackgroundColor), in: .capsule)
+            .overlay { Capsule().strokeBorder(.separator) }.fixedSize()
+        }
+        .buttonStyle(.plain).help(spoken).accessibilityLabel("Reactions: \(spoken)")
+        .popover(isPresented: $isShown) {
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
+                ForEach(groups) { g in
+                    GridRow { Self.symbol(g); Text(g.people.map { $0 == "you" ? "You" : $0 }.joined(separator: "\n")) }
+                }
+            }
+            .padding().fixedSize()
+        }
+    }
+
+    @ViewBuilder private static func symbol(_ g: ReactionGroup) -> some View {
+        if g.symbol == "Sticker" { Image(systemName: "face.smiling").accessibilityLabel("Sticker") } else { Text(g.symbol) }
     }
 }
 
@@ -198,7 +244,7 @@ private struct EditHistoryButton: View {
 
     var body: some View {
         Button("Edited") { Task { versions = Loaded(value: await chat.versions(of: messageID)) } }
-            .buttonStyle(.link).font(.system(size: 12))
+            .buttonStyle(.link).font(.system(size: 12)).accessibilityHint("Shows earlier versions")
             .popover(item: $versions) { shown in
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Earlier versions").font(.headline)

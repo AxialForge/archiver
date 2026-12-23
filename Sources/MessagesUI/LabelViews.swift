@@ -101,7 +101,8 @@ struct LabelSidebarSection: View {
         // Spam is never counted here. It has its own filter.
         let shown = model.conversations.filter { $0.category != .spam }
         Section("Categories") {
-            ForEach(model.library.labels) { l in
+            // Services and Security are the part above, sorted further.
+            ForEach(model.library.labels.filter { $0.kind != .services && $0.kind != .security }) { l in
                 Label { Text(l.name).fontWeight(.regular) } icon: { Image(systemName: l.symbol).foregroundStyle(l.tint) }
                     .badge(shown.count { $0.label?.id == l.id }).tag(AppModel.SidebarItem.label(.label(l.id)))
                     .contextMenu {
@@ -146,7 +147,7 @@ struct LabelPicker: View {
             ForEach(model.library.labels) { Text($0.name).tag(AppModel.LabelFilter.label($0.id)) }
             Text("Uncategorized").tag(AppModel.LabelFilter.uncategorized)
         }
-        .pickerStyle(.menu)
+        .pickerStyle(.menu).accessibilityLabel("Category")
     }
 }
 

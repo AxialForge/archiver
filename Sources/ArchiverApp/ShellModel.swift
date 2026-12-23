@@ -1,5 +1,6 @@
 import ArchiverKit
 import ArchiverBase
+import CalendarUI
 import ContactsUI
 import InsightsUI
 import MessagesUI
@@ -8,12 +9,12 @@ import Observation
 import SwiftUI
 import VoicemailUI
 
-/// The four archives, and which one the window shows.
+/// The archives, and which one the window shows.
 @MainActor @Observable
 final class ShellModel {
-    enum Screen: Hashable { case home, archive(ArchiveKind), insights, backups, settings }
+    enum Screen: Hashable { case home, archive(ArchiveKind), calls, insights, backups, settings }
 
-    @ObservationIgnored let sections: [any ArchiveSection] = [MessagesArchive.makeSection(), VoicemailArchive.makeSection(), ContactsArchive.makeSection(), NotesArchive.makeSection()]
+    @ObservationIgnored let sections: [any ArchiveSection] = [MessagesArchive.makeSection(), VoicemailArchive.makeSection(), ContactsArchive.makeSection(), NotesArchive.makeSection(), CalendarArchive.makeSection()]
     let lock = ArchiveLock.shared
     let updates = UpdateModel()
     let keys = KeyRing.shared
@@ -22,7 +23,9 @@ final class ShellModel {
     /// The newest thing in each applet, and its last twelve months.
     private(set) var latest: [ArchiveKind: LatestItem] = [:]
     private(set) var activity: [ArchiveKind: Activity] = [:]
+    private(set) var calls: (activity: Activity?, latest: LatestItem?)
     let welcome = WelcomeModel()
+    let words = WordsModel()
     /// What the key sheet is for, while it is open.
     var keySheet: KeySheet.Purpose?
     var isRestoring = false {
@@ -55,18 +58,40 @@ final class ShellModel {
         }
         insights.open = { [weak self] archive, kind, ref in Task { await self?.open(archive, kind, ref) } }
         AppRoutes.openBackups = { [weak self] in self?.show(.backups) }
+        AppRoutes.openCalls = { [weak self] in self?.show(.calls) }
+        AppRoutes.openMessages = { [weak self] in self?.show(.archive(.messages)) }
+        AppRoutes.openSettings = { [weak self] in self?.show(.settings) }
+        PastNames.load = { [weak self] in
+            guard let self, let contacts = self.ready.first(where: { $0.kind == .contacts }), let feed = await contacts.insightFeed() else { return [:] }
+            let living = Set(feed.contacts.flatMap(\.current).map(AddressKey.of))
+            var names: [String: String] = [:]
+            // A number that somebody in Contacts has now is theirs.
+            for c in feed.contacts where c.current.isEmpty { for a in c.earlier where !living.contains(AddressKey.of(a)) { names[a] = c.name } }
+            return names
+        }
         lock.whenLocked { [weak self] in
             self?.latest = [:]
             self?.activity = [:]
+            self?.calls = (nil, nil)
             self?.clearSearch()
             self?.insights.forget()
+            self?.words.forget()
             self?.keySheet = nil
             self?.isRestoring = false
         }
     }
 
     func section(_ kind: ArchiveKind) -> any ArchiveSection { sections.first { $0.kind == kind }! }
-    var current: (any ArchiveSection)? { if case .archive(let kind) = screen { section(kind) } else { nil } }
+    var current: (any ArchiveSection)? { owner(of: screen) }
+    /// Calls are screens of Messages.
+    private func owner(of screen: Screen) -> (any ArchiveSection)? {
+        switch screen {
+        case .archive(let kind): section(kind)
+        case .calls: callsApplet
+        default: nil
+        }
+    }
+    var callsApplet: (any CallsApplet)? { section(.messages) as? any CallsApplet }
 
     // MARK: Starting
 
@@ -114,6 +139,8 @@ final class ShellModel {
 
     func show(_ new: Screen) {
         guard new != screen else { return }
+        // Between Messages and Calls nothing has to be put away and read again.
+        if let now = current, let next = owner(of: new), now === next { screen = new; return }
         current?.disappeared()
         screen = new
         if isWindowOpen { Task { await appeared() } }
@@ -123,7 +150,7 @@ final class ShellModel {
     private func open(_ archive: ArchiveKind, _ kind: InsightFeed.Kind?, _ ref: Int64) async {
         guard section(archive).state == .ready, !lock.isLocked else { return }
         current?.disappeared()
-        screen = .archive(archive)
+        screen = kind == .call ? .calls : .archive(archive)
         await appeared()
         section(archive).reveal(kind, ref)
     }
@@ -136,7 +163,8 @@ final class ShellModel {
         if screen == .home { await loadSummaries() }
     }
 
-    func loadSummaries() async {
+    /// `isNew` after a check: what Insights read just before that is out of date.
+    func loadSummaries(isNew: Bool = false) async {
         guard !lock.isLocked, isWindowOpen else { return }
         for s in ready {
             let counts = await s.activity(), newest = await s.latest().max { $0.date < $1.date }
@@ -144,14 +172,27 @@ final class ShellModel {
             guard !lock.isLocked else { return }
             (activity[s.kind], latest[s.kind]) = (counts, newest)
         }
-        if hasInsights { await insights.load() }
+        if let c = callsApplet, c.state == .ready {
+            let (counts, newest) = (await c.callActivity(), await c.latestCall())
+            guard !lock.isLocked else { return }
+            calls = (counts, newest)
+        }
+        if hasInsights { await insights.load(force: isNew) }
     }
     var hasInsights: Bool { ready.contains { $0.kind == .messages || $0.kind == .voicemail } }
 
     // MARK: Search
 
     var query = "" { didSet { if query != oldValue { search() } } }
-    private(set) var found: [ArchiveKind: [FoundItem]] = [:]
+    /// What one applet found.
+    struct Found: Identifiable {
+        let title: String, symbol: String, tint: Color, items: [FoundItem]
+        var id: String { title }
+        /// Reading stops there. Nobody goes through more than that.
+        static let limit = 200
+        var count: String { items.count >= Self.limit ? "\(Self.limit)+" : items.count.formatted() }
+    }
+    private(set) var found: [Found] = []
     private(set) var isSearching = false
     /// What `found` belongs to.
     private(set) var searched = ""
@@ -160,31 +201,41 @@ final class ShellModel {
     private func search() {
         searching?.cancel()
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count > 1 else { (found, isSearching, searched) = ([:], false, ""); return }
+        guard text.count > 1 else { (found, isSearching, searched) = ([], false, ""); return }
         isSearching = true
         searching = Task {
             // Wait for a pause in typing.
             guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
-            var fresh: [ArchiveKind: [FoundItem]] = [:]
+            var fresh: [Found] = []
             for s in ready {
-                fresh[s.kind] = await s.find(text, limit: 25)
+                fresh.append(.init(title: s.kind.title, symbol: s.kind.symbol, tint: s.kind.tint, items: await everything(text, in: s)))
+                if let c = s as? any CallsApplet { fresh.append(.init(title: CallsLook.title, symbol: CallsLook.symbol, tint: CallsLook.tint, items: await c.findCalls(text, limit: Found.limit))) }
                 if Task.isCancelled || lock.isLocked { return }
             }
+            fresh.removeAll { $0.items.isEmpty }
             (found, isSearching, searched) = (fresh, false, text)
         }
+    }
+    private func everything(_ text: String, in s: any ArchiveSection) async -> [FoundItem] {
+        let items = await s.find(text, limit: Found.limit)
+        guard let source = s as? any MediaSource, items.count < Found.limit else { return items }
+        let known = Set(items.map { "\($0.ref) \($0.token ?? "")" })
+        // Something found by its text already is not listed again for its picture.
+        return items + (await words.find(text, in: source, limit: Found.limit - items.count)).filter { !known.contains("\($0.ref) \($0.token ?? "")") }
     }
     /// Home shows results instead of the overview.
     var isInSearch: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 && !ready.isEmpty }
     func clearSearch() {
         searching?.cancel()
         query = ""
-        (found, isSearching, searched) = ([:], false, "")
+        (found, isSearching, searched) = ([], false, "")
     }
     func open(_ item: FoundItem) async {
         guard section(item.applet).state == .ready, !lock.isLocked else { return }
-        screen = .archive(item.applet)
+        current?.disappeared()
+        screen = item.kind == .call ? .calls : .archive(item.applet)
         await appeared()
-        section(item.applet).reveal(item)
+        if item.kind == .call { callsApplet?.revealCall(item.ref) } else { section(item.applet).reveal(item) }
     }
 
     /// Set to put the cursor into the search field.
@@ -206,7 +257,14 @@ final class ShellModel {
 
     // MARK: The one thing to do
 
-    struct NextStep { let title: String, detail: String, button: String, action: () -> Void }
+    struct NextStep {
+        let title: String, detail: String, button: String, action: () -> Void
+        /// For something that may be meant that way.
+        var keep: (() -> Void)?
+    }
+    /// The backup is with somebody else, and its keys lie openly next to it.
+    var isReadableInCloud: Bool { keys.isPlain && places.places.contains(where: \.isCloud) }
+    private(set) var acceptsReadableCloud = StartOptions.current.defaults("app").bool(forKey: "acceptsReadableCloud") { didSet { StartOptions.current.defaults("app").set(acceptsReadableCloud, forKey: "acceptsReadableCloud") } }
     /// The most important thing that is not right. Nil if everything is safe.
     var nextStep: NextStep? {
         if let bad = sections.first(where: { switch $0.state { case .failed, .needsKey: true; default: false } }) {
@@ -230,6 +288,13 @@ final class ShellModel {
             let trouble = ready.compactMap { s in backupTrouble(s).map { "\(s.kind.title): \($0.lowercased())" } }.first ?? ""
             return NextStep(title: "The backup is not complete", detail: trouble, button: "Open Backup") { [weak self] in self?.show(.backups) }
         }
+        if let bad = places.places.first(where: { rehearsals[$0.id]?.problem != nil }) {
+            return NextStep(title: "The restore test failed", detail: "On \(bad.name). \(rehearsals[bad.id]?.problem ?? "")", button: "Open Backup") { [weak self] in self?.show(.backups) }
+        }
+        if isReadableInCloud, !acceptsReadableCloud {
+            return NextStep(title: "Your cloud backup can be read by others", detail: "Anyone who gets into your cloud files can read everything in it. Full encryption prevents that.", button: "Security…",
+                            action: { [weak self] in self?.show(.settings) }, keep: { [weak self] in self?.acceptsReadableCloud = true })
+        }
         return nil
     }
 
@@ -239,6 +304,8 @@ final class ShellModel {
 
     func setSecurity(_ new: SecurityLevel) async -> Bool {
         guard await SecurityLevel.set(new) else { return false }
+        // Asked again after a later change.
+        acceptsReadableCloud = false
         // Backups that can be reached follow at once. The others do at their next backup.
         if keys.hasKeys { for p in places.places { let home = BackupLayout.home(in: p.url); if FileManager.default.fileExists(atPath: home.path) { try? await keys.writeCopy(into: home) } } }
         return true
@@ -255,6 +322,8 @@ final class ShellModel {
     func checkIfDue(trigger: String) async {
         updates.lookIfDue()
         await forEach { await $0.checkIfDue(trigger: trigger) }
+        rehearseIfDue()
+        if !isPaused { words.runIfDue(ready.compactMap { $0 as? any MediaSource }, isLocked: { [weak self] in self?.lock.isLocked ?? true }) }
     }
     func setPaused(_ on: Bool) {
         ready.forEach { $0.isPaused = on }
@@ -323,6 +392,41 @@ final class ShellModel {
         let all = ready
         defer { round = nil }
         for (n, s) in all.enumerated() where !stopping { round = (place, n, all.count); await body(s) }
+    }
+
+    // MARK: Trying out a restore
+
+    private(set) var rehearsals: [UUID: RehearsalRecord] = (StartOptions.current.defaults("app").data(forKey: "restoreTests")).flatMap { try? JSONDecoder().decode([UUID: RehearsalRecord].self, from: $0) } ?? [:] {
+        didSet { StartOptions.current.defaults("app").set(try? JSONEncoder().encode(rehearsals), forKey: "restoreTests") }
+    }
+    private(set) var rehearsing: UUID?
+
+    /// Brings everything back into a temporary folder, one applet after the other, and compares it.
+    func rehearse(_ place: UUID) async {
+        guard round == nil, rehearsing == nil, !ready.isEmpty else { return }
+        rehearsing = place
+        stopping = false
+        let all = ready, started = Date()
+        defer { (round, rehearsing) = (nil, nil) }
+        var problems: [String] = []
+        for (n, s) in all.enumerated() {
+            round = (place, n, all.count)
+            // Stopped, unplugged or no room: that proves nothing either way.
+            guard !stopping, let result = await s.rehearse(place) else { return }
+            if let p = result.problem { problems.append("\(s.kind.title): \(p)") }
+        }
+        rehearsals[place] = RehearsalRecord(at: started, problem: problems.isEmpty ? nil : problems.joined(separator: " "))
+    }
+
+    /// Once a month, on power. A big cloud backup is not downloaded for this unless somebody asks.
+    private func rehearseIfDue() {
+        guard !MacPower.isOnBattery, !isPaused, !isWorking, !isChecking, round == nil, rehearsing == nil, !isBusy else { return }
+        for p in places.places where p.isReachable {
+            let s = status(of: p)
+            guard s.isComplete, s.trouble == nil, RehearsalRecord.isDue(rehearsals[p.id], lastBackup: s.last), !p.isCloud || s.size > 0 && s.size < 5_000_000_000 && s.uploading == 0 else { continue }
+            Task { await rehearse(p.id) }
+            return
+        }
     }
 
     /// The one backup in a place, as a whole.

@@ -13,6 +13,8 @@ actor ArchiveReader {
 
     init(_ archive: Archive) { (self.archive, archiveID) = (archive, archive.id) }
 
+    func savedFiles() throws -> [(sha256: String, size: Int64, name: String, isMemo: Bool)] { try archive.savedFiles() }
+    func places(ofFile sha: String) throws -> (notes: [Int64], memos: [Int64]) { try archive.places(ofFile: sha) }
     func activity(since: Int64) throws -> [Int64] { try archive.activity(since: since) }
     func memos(matching text: String) throws -> [Archive.Memo] { try archive.memos(matching: text) }
     func notes(mentioning name: String) throws -> [Archive.NoteHit] { try archive.notes(mentioning: name) }

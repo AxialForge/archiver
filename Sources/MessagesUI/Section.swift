@@ -20,7 +20,7 @@ extension AppModel: ArchiveSection {
     }
     var facts: [SectionFact] {
         guard let s = status else { return [] }
-        return [.init(s.messages, "message", "messages"), .init(s.mediaFiles, "media file", "media files"), .init(s.calls, "call", "calls")]
+        return [.init(s.messages, "message", "messages"), .init(s.mediaFiles, "media file", "media files")]
     }
     var archivedThrough: Date? { status?.archivedThrough.map(Date.init(ms:)) }
     var isPaused: Bool {
@@ -49,6 +49,7 @@ extension AppModel: ArchiveSection {
         if backup.needsReread(place) { await backup.verify(place) }
     }
     func verifyBackup(_ place: UUID) async { if phase == .ready { await backup.verify(place) } }
+    func rehearse(_ place: UUID) async -> Rehearsal? { phase == .ready ? await backup.rehearse(place) : nil }
     func cancelBackup() { backup.cancel() }
     func readBackups() async { if phase == .ready { await backup.readAll() } }
 
@@ -105,6 +106,7 @@ private struct ConversationCommands: View {
         let chosen = model.section == .conversations ? model.selectedConversations : []
         if chosen.isEmpty { Text("Select a conversation first") } else {
             LabelMenu(senders: chosen.flatMap(\.addresses), current: chosen.map { $0.isLabelChosen ? $0.label?.id : nil })
+            if chosen.allSatisfy({ $0.service != nil }) { ServiceMenu(items: chosen) }
             SpamButtons(senders: chosen.flatMap(\.addresses), categories: Set(chosen.map(\.category)), hasMark: chosen.contains { $0.mark != nil })
             if chosen.count > 1, !chosen.contains(where: \.isGroup) { Button("Merge…") { model.mergeRequest = chosen } }
         }

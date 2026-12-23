@@ -13,7 +13,7 @@ public final class Archive {
     public let media: MediaStore
     let databaseKey: Data
 
-    static let schemaVersion: Int64 = 3
+    static let schemaVersion: Int64 = 4
     private static let info = "archive.json"
 
     /// Creates an archive and saves its key. Show `key.recoveryKey` to the user once.
@@ -71,7 +71,8 @@ public final class Archive {
         if version < 1 { try db.transaction { try db.execute(Self.schema1 + "PRAGMA user_version = 1;") } }
         if version < 2 { try db.transaction { try db.execute(Self.schema2 + "PRAGMA user_version = 2;") } }
         if version < 3 { try db.transaction { try db.execute(Self.schema3 + "PRAGMA user_version = 3;") } }
-        // Later formats: add `if version < 4 { ... }`. Never edit an older step: real archives use them.
+        if version < 4 { try db.transaction { try db.execute(Self.schema4 + "PRAGMA user_version = 4;") } }
+        // Later formats: add `if version < 5 { ... }`. Never edit an older step: real archives use them.
     }
 
     /// One writer at a time, across processes. Released when dropped, or when the process dies.
@@ -82,6 +83,12 @@ public final class Archive {
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { close(fd); throw ArchiveError.alreadyRunning }
         return Lock(fd)
     }
+
+    static let schema4 = """
+    -- Who was added to or removed from a group. Apple stores a row number, which means nothing outside its database.
+    ALTER TABLE message ADD COLUMN other_person TEXT;
+
+    """
 
     // A message belongs to an address (`chat_key`), and an address to a conversation.
     // Merging only repoints addresses, so it can be undone exactly.

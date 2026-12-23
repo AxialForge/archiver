@@ -43,14 +43,14 @@ private struct HomeNumbers: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                 Tile(value: s.messages.formatted(), label: "messages and reactions", symbol: "bubble.left.and.bubble.right") { model.section = .conversations }
                 Tile(value: s.mediaFiles.formatted(), label: "media files, \(s.mediaBytes.formatted(.byteCount(style: .file)))", symbol: "photo.on.rectangle")
-                Tile(value: s.calls.formatted(), label: "calls", symbol: "phone") { model.section = .calls }
+                Tile(value: s.calls.formatted(), label: "calls", symbol: "phone") { AppRoutes.openCalls() }
                 Tile(value: s.deletedButKept.formatted(), label: "deleted from Messages, kept here", symbol: "tray.full")
             }
         }
     }
 }
 
-private struct Tile: View {
+struct Tile: View {
     let value: String, label: String, symbol: String
     var action: (() -> Void)?
 
@@ -78,7 +78,7 @@ private struct HomeAttention: View {
         let gap = l.gaps.last { $0.to > Int64((Date().timeIntervalSince1970 - 30 * 86_400) * 1000) }
         if let status = model.status, model.backup.advice != nil || status.missingMedia > 0 || !l.suggestions.isEmpty || unknown > 0 || gap != nil {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Worth a look").font(.headline)
+                Text("Worth a look").font(.headline).accessibilityAddTraits(.isHeader)
                 if let advice = model.backup.advice {
                     Notice(title: advice, symbol: "externaldrive.badge.exclamationmark",
                            detail: "One backup covers all your archives.", button: "Open Backup") { AppRoutes.openBackups() }
@@ -160,7 +160,7 @@ private struct HomeRecent: View {
         let recent = model.conversations.filter { $0.category != .spam }.sorted { $0.lastMessageAt > $1.lastMessageAt }.prefix(5)
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Recent conversations").font(.headline)
+                Text("Recent conversations").font(.headline).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(recent) { c in
                         Button { model.show(conversation: c.id) } label: {
@@ -184,7 +184,7 @@ private struct HomeChecks: View {
         let runs = model.library.runs.prefix(8)
         if !runs.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Recent checks").font(.headline)
+                Text("Recent checks").font(.headline).accessibilityAddTraits(.isHeader)
                 Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
                     GridRow { Text("Time"); Text("Started by"); Text("Messages"); Text("Media"); Text("Result") }.font(.callout).foregroundStyle(.secondary)
                     ForEach(runs) { r in

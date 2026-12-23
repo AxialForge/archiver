@@ -33,10 +33,7 @@ public final class ConversationExporter {
         let message: Archive.Message, sender: String, isGroup: Bool, quote: String?
         let reactions: [Reaction], files: [File], versions: [(replacedAt: Int64, text: String)], raw: String?
         /// A name change or a person joining, not something somebody wrote.
-        var notice: String? {
-            guard message.itemType != 0 else { return nil }
-            return message.groupTitle.map { "Conversation named “\($0)”" } ?? "Conversation changed"
-        }
+        let notice: String?
         /// Said in place of a message with nothing to show.
         var placeholder: String? {
             guard notice == nil, message.text.isEmpty, files.isEmpty else { return nil }
@@ -166,7 +163,8 @@ public final class ConversationExporter {
                     quote: replied.map { !includes($0) ? "Message left out" : $0.text.isEmpty ? "Attachment" : $0.text },
                     reactions: reactions, files: try archive.attachments(for: m.guid).filter { isJSON || !$0.isLinkPreviewPart }.flatMap { try write($0, folder: folder) },
                     versions: isJSON ? try archive.versions(of: m.id) : [],
-                    raw: isJSON && options.includesAddresses ? try archive.db.first("SELECT raw FROM message WHERE id = ?", [.int(m.id)]) { $0.text(0) } ?? nil : nil)
+                    raw: isJSON && options.includesAddresses ? try archive.db.first("SELECT raw FROM message WHERE id = ?", [.int(m.id)]) { $0.text(0) } ?? nil : nil,
+                    notice: m.notice(label: label))
     }
 
     private static let shownByBrowsers: Set<String> = ["jpg", "jpeg", "png", "gif", "webp"]

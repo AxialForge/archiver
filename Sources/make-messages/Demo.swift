@@ -23,11 +23,17 @@ func makeDemo(at folder: URL, withLongChat: Bool) throws {
     try f.message("F2", in: father, text: "Leaving now, 20 minutes")
 
     let lake = try f.chat("chat100", people: [sam, priya, dad], name: "Lake weekend", group: true)
+    try f.groupEvent("G0", in: lake, from: sam, type: 2, title: "Lake weekend")
     try f.message("G1", in: lake, from: sam, text: "Cabin is booked for the 16th")
     try f.message("G2", in: lake, from: priya, body: "I can bring the grill")
     try f.message("G3", in: lake, from: sam, reactTo: "p:0/G2", reactType: 2001)
     try f.message("G4", in: lake, reactTo: "p:0/G2", reactType: 2006, emoji: "🔥")
+    try f.message("G3b", in: lake, from: dad, reactTo: "p:0/G2", reactType: 2001)
     try f.message("G5", in: lake, text: "I have firewood covered")
+    try f.message("G6", in: lake, from: priya, reactTo: "p:0/G5", reactType: 2000)
+    try f.groupEvent("G7", in: lake, type: 1, other: maya)
+    try f.groupEvent("G8", in: lake, from: sam, type: 1, action: 1, other: "+12165550133")
+    try f.groupEvent("G9", in: lake, from: dad, type: 3)
 
     let m = try f.chat(maya)
     try f.message("M1", in: m, from: maya, text: "Did the shelf brackets hold?")
@@ -52,6 +58,11 @@ func makeDemo(at folder: URL, withLongChat: Bool) throws {
 
     try f.message("M13", in: m, from: maya, text: "\u{FFFC}")
     try f.attachment("P5", on: "M13", name: "Audio Message.wav", mime: "audio/wav", data: tone(seconds: 4))
+
+    for (n, name, mime, megabytes) in [("M14", "Lake sunrise.mov", "video/quicktime", 24), ("M15", "Shelf plans.zip", "application/zip", 7)] {
+        try f.message(n, in: m, from: maya, text: "\u{FFFC}")
+        try f.attachment("P" + n, on: n, name: name, mime: mime, data: Data(repeating: UInt8(megabytes), count: megabytes * 1_000_000))
+    }
 
     // The same person by email: a merge suggestion, once contacts.json is read.
     let mail = try f.chat("maya@example.com")

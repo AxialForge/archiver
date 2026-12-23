@@ -63,7 +63,7 @@ public struct SafetyReport: Equatable, Sendable {
         let current = elsewhere.filter { b in b.startedAt.map { $0 <= now && Int64($0.timeIntervalSince1970 * 1000) > f.lastChangeAt } ?? false }
         if current.isEmpty { return no("No backup has the latest of this chat yet. Back up again first.") }
         guard let good = current.first(where: { b in b.verifiedAt.map { $0 <= now && now.timeIntervalSince($0) < verifyAge } ?? false }) else {
-            return no("The backup has not been verified in the last 30 days. Click Verify under Backup.")
+            return no("The backup has not been verified in the last 30 days. Click Check on the Backup screen.")
         }
         return .init(kind: .backup, passed: true, detail: "It is in the backup on \(good.name), which was verified.")
     }
@@ -92,5 +92,28 @@ extension Archive {
             }
         }
         return f
+    }
+
+    /// One saved photo, video or file, with what is needed to judge whether it is safe elsewhere.
+    public struct LargeFile: Equatable, Sendable, Identifiable {
+        public let item: MediaItem, size: Int64, facts: SafetyReport.Facts
+        public var id: Int64 { item.id }
+    }
+
+    /// Biggest first.
+    public func largeFiles(from least: Int64 = 5_000_000, limit: Int = 200) throws -> [LargeFile] {
+        let found = try db.rows("""
+            SELECT t.id, SUM(f.size), t.saved_at, m.sent_at, a.conversation_id FROM attachment t JOIN attachment_file f ON f.attachment_id = t.id
+            JOIN message m ON m.guid = t.message_guid JOIN address a USING (chat_key)
+            WHERE t.saved_at IS NOT NULL GROUP BY t.id HAVING SUM(f.size) >= ? ORDER BY SUM(f.size) DESC, t.id LIMIT ?
+            """, [.int(least), .int(Int64(limit))]) { (id: $0.int(0), size: $0.int(1), saved: $0.int(2), sent: $0.int(3), chat: $0.int(4)) }
+        let through = try status().archivedThrough, wasGood = try lastRun()?.status == "ok"
+        return try found.compactMap { r in
+            guard let a = try attachments("id = ?", [.int(r.id)]).first else { return nil }
+            // Encrypted files are a little larger than what they hold.
+            let lost = a.files.count { (Files.size(media.url(for: $0.sha256)) ?? 0) <= $0.size }
+            return LargeFile(item: MediaItem(attachment: a, sentAt: r.sent, conversation: r.chat), size: r.size,
+                             facts: .init(lastMessageAt: r.sent, lastChangeAt: r.saved, missingFiles: 0, lostFiles: lost, archivedThrough: through, lastCheckWasGood: wasGood))
+        }
     }
 }

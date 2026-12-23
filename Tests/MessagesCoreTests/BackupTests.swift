@@ -295,4 +295,87 @@ final class BackupTests: XCTestCase {
         _ = try Restorer(set, key: key).restore(set.snapshots()[0], to: new)
         XCTAssertEqual(try Archive.open(at: new, key: key).marks(), [:], "only finished work is backed up")
     }
+
+    // MARK: Joining small packs
+
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private func day(_ n: Double) -> Date { start + n * 86_400 }
+    private func packs() throws -> [BackupSet.Pack] { try BackupSet(at: drive).packs().map(\.pack) }
+
+    /// One new picture and one backup a day. The packs may hold about 25 pictures.
+    private func backUpDaily(_ days: ClosedRange<Int>, _ setup: (BackupRunner) -> Void = { _ in }) throws {
+        for n in days {
+            try fixture.message("d\(n)", in: "iMessage;-;" + maya, text: "day \(n)")
+            try fixture.attachment("ad\(n)", on: "d\(n)", name: "d\(n)", data: data(n + 20))
+            try check()
+            try backUp(.packs, at: day(Double(n))) { $0.packSize = 1_000_000; setup($0) }
+        }
+    }
+    private func assertWhole(_ pictures: Int, _ line: UInt = #line) throws {
+        let set = try BackupSet(at: drive), r = try Restorer(set, key: key), to = root.appendingPathComponent(UUID().uuidString)
+        XCTAssertEqual(try r.verify(), [], line: line)
+        XCTAssertEqual(try r.restore(set.snapshots()[0], to: to).lostMedia, 0, line: line)
+        XCTAssertEqual(Set(set.packs().flatMap { $0.pack.entries.map(\.name) }).count, pictures, line: line)
+    }
+
+    func testSmallPacksAreJoinedAndLeaveADayLater() throws {
+        try backUpDaily(1...7)
+        XCTAssertEqual(try packs().count, 7)
+        try backUpDaily(8...8)
+        XCTAssertEqual(try packs().count, 9, "the small ones stay until the joined one had time to upload")
+        XCTAssertEqual(try packs().filter { $0.combinedAt != nil }.first?.entries.count, 14)
+        try backUp(.packs, at: day(8.5)) { $0.packSize = 1_000_000 }
+        XCTAssertEqual(try packs().count, 9, "and are not joined twice")
+        try assertWhole(14)
+        try backUpDaily(9...9)
+        XCTAssertEqual(try packs().count, 2)
+        try assertWhole(14 + 1)
+        XCTAssertEqual(all(".pack").count, 2)
+        // It goes on like that, and a joined pack that is still small is joined again.
+        try backUpDaily(10...40)
+        XCTAssertLessThan(try packs().count, 18)
+        try assertWhole(46)
+    }
+
+    func testSmallPacksStayWhileTheJoinedOneIsNotSafe() throws {
+        try backUpDaily(1...8)
+        try backUp(.packs, at: day(20)) { $0.packSize = 1_000_000; $0.isUploaded = { _ in false } }
+        XCTAssertEqual(try packs().count, 9, "still uploading")
+        let joined = try XCTUnwrap(BackupSet(at: drive).packs().first { $0.pack.combinedAt != nil }).url
+        var bytes = try Data(contentsOf: joined)
+        bytes[100] ^= 1
+        try bytes.write(to: joined)
+        try backUp(.packs, at: day(21)) { $0.packSize = 1_000_000 }
+        XCTAssertEqual(try packs().count, 9, "damaged")
+        let set = try BackupSet(at: drive), r = try Restorer(set, key: key)
+        XCTAssertEqual(try r.verify().count, 1)
+        XCTAssertEqual(try r.restore(set.snapshots()[0], to: root.appendingPathComponent("r")).lostMedia, 0, "the small packs still have it")
+    }
+
+    func testPacksThatICloudMovedAwayAreNotFetched() throws {
+        try backUpDaily(1...12) { $0.isLocal = { _ in false } }
+        XCTAssertEqual(try packs().count, 12)
+        try assertWhole(18)
+    }
+
+    func testStoppingWhileJoiningKeepsEverything() throws {
+        try backUpDaily(1...7)
+        try fixture.message("last", in: "iMessage;-;" + maya, text: "x")
+        try check()
+        // Stops at every point after the restore point is complete.
+        for stop in [1, 3, 6, 10, 15, 25] {
+            try fixture.attachment("s\(stop)", on: "last", name: "s", data: data(70 + stop))
+            try check()
+            var isDone = false, asked = 0
+            let r = try backUp(.packs, at: day(8 + Double(stop) / 100)) { b in
+                b.packSize = 1_000_000
+                b.progress = { isDone = $0 == $1 }
+                b.isCancelled = { if isDone { asked += 1 }; return asked > stop }
+            }
+            XCTAssertEqual(r.copiedFiles, 1)
+            XCTAssertEqual(all(BackupSet.partial), [])
+            XCTAssertEqual(try Restorer(BackupSet(at: drive), key: key).verify(), [])
+        }
+        try assertWhole(13 + 6)
+    }
 }

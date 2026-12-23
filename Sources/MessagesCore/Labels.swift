@@ -90,6 +90,11 @@ extension Archive {
         }
     }
 
+    /// For a company that writes from an ordinary number.
+    public func service(of chatKey: String) throws -> ServiceKind {
+        ServiceSender.kind(try db.rows("SELECT text FROM message WHERE chat_key = ? AND is_from_me = 0 AND text <> '' ORDER BY sent_at DESC LIMIT 40", [.text(chatKey)]) { $0.text(0) ?? "" })
+    }
+
     /// Reads the latest texts of one address. Only automatic senders get a service.
     func signal(for chatKey: String, hasReplied: Bool) throws -> (SenderSignal, ServiceSender?) {
         let texts = try db.rows("""

@@ -16,6 +16,7 @@ struct AppSettingsView: View {
             Section { StartAtLoginRow() } header: { Text("Archiving") } footer: {
                 note("How often each archive checks is in that applet's own settings.")
             }
+            WordsSection()
             UpdateSection()
         }
         .formStyle(.grouped).frame(maxWidth: 760).frame(maxWidth: .infinity)
@@ -102,6 +103,28 @@ private struct StartAtLoginRow: View {
             problem = LoginItem.set(on)
             isOn = LoginItem.isOn
         }
+    }
+}
+
+private struct WordsSection: View {
+    @Environment(ShellModel.self) private var model
+    var body: some View {
+        @Bindable var words = model.words
+        Section {
+            Toggle(isOn: $words.isOn) {
+                Text("Search inside pictures and recordings")
+                Text(detail)
+            }
+        } header: { Text("Search") } footer: {
+            note("macOS reads the words on this Mac. Nothing is sent anywhere. What it finds is kept in an encrypted file here, not in the backup, and turning this off deletes that file. Videos are not included.")
+        }
+    }
+    private var detail: String {
+        let w = model.words
+        guard w.isOn else { return "Finds text in photos and scans, and what is said in audio messages and voice memos." }
+        guard let p = w.progress else { return "Starts when this Mac is on power. The first round can take hours." }
+        let sound = w.hearsRecordings == false ? " Recordings are left out, because macOS has no speech model for your language yet." : ""
+        return (p.done >= p.of ? "Everything is read: \(p.of.formatted()) files." : "\(p.done.formatted()) of \(p.of.formatted()) files read." + (w.isRunning ? "" : " Goes on when this Mac is on power.")) + sound
     }
 }
 

@@ -24,7 +24,8 @@ public final class Fixture {
               item_type INTEGER DEFAULT 0, group_title TEXT, thread_originator_guid TEXT, associated_message_guid TEXT,
               associated_message_type INTEGER DEFAULT 0, associated_message_emoji TEXT, balloon_bundle_id TEXT,
               date_edited INTEGER DEFAULT 0, date_retracted INTEGER DEFAULT 0, message_summary_info BLOB, payload_data BLOB,
-              is_sent INTEGER DEFAULT 1, is_delivered INTEGER DEFAULT 1, is_read INTEGER DEFAULT 0, error INTEGER DEFAULT 0);
+              is_sent INTEGER DEFAULT 1, is_delivered INTEGER DEFAULT 1, is_read INTEGER DEFAULT 0, error INTEGER DEFAULT 0,
+              group_action_type INTEGER DEFAULT 0, other_handle INTEGER DEFAULT 0);
             CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, chat_identifier TEXT, display_name TEXT,
               is_filtered INTEGER DEFAULT 0, is_blackholed INTEGER DEFAULT 0);
             CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, service TEXT);
@@ -84,6 +85,14 @@ public final class Fixture {
         if let chat {
             try db.run("INSERT INTO chat_message_join VALUES (?,?,?)", .int(try id("SELECT ROWID FROM chat WHERE guid = ?", chat)), .int(row), .int(clock))
         }
+    }
+
+    /// A row nobody wrote. `type` 1: people added (`action` 0) or removed (1). 2: a new name. 3: somebody left (0), or a new photo (1).
+    public func groupEvent(_ guid: String, in chat: String, from: String? = nil, type: Int64, action: Int64 = 0, other: String? = nil, title: String? = nil) throws {
+        try message(guid, in: chat, from: from)
+        if let other, try id("SELECT ROWID FROM handle WHERE id = ?", other) == 0 { try db.run("INSERT INTO handle (id, service) VALUES (?, 'iMessage')", .text(other)) }
+        try db.run("UPDATE message SET item_type = ?, group_action_type = ?, other_handle = ?, group_title = ? WHERE guid = ?", .int(type), .int(action),
+                   .int(try other.map { try id("SELECT ROWID FROM handle WHERE id = ?", $0) } ?? 0), title.map { .text($0) } ?? .null, .text(guid))
     }
 
     /// Pass `data` nil for a file that is still in iCloud.

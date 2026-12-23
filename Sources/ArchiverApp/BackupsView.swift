@@ -110,6 +110,7 @@ struct PlaceCard: View {
             HStack {
                 if s.progress != nil { Button("Stop") { model.cancelBackups() } } else {
                     Button("Back Up Now") { Task { await model.backUp(place.id) } }.buttonStyle(.borderedProminent).disabled(!isHere || model.ready.isEmpty || model.round != nil)
+                    Button("Test Restore") { Task { await model.rehearse(place.id) } }.disabled(!isHere || s.last == nil || model.round != nil).help("Brings everything back into a temporary folder, compares it, and deletes that again. Happens by itself once a month")
                     Button("Check") { Task { await model.verify(place.id) } }.disabled(!isHere || s.last == nil || model.round != nil).help("Reads the whole backup, to prove it can be restored")
                 }
                 Picker("Schedule", selection: Binding(get: { place.schedule }, set: { model.places.set($0, for: place.id) })) { ForEach(BackupPlace.Schedule.allCases) { Text($0.name).tag($0) } }.labelsHidden().fixedSize()
@@ -121,6 +122,10 @@ struct PlaceCard: View {
                     Button("Remove…", role: .destructive) { isRemoving = true }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("More")
+            }
+            if let test = model.rehearsals[place.id], model.rehearsing != place.id {
+                Label(test.problem.map { "The restore test \(Words.moment(test.at)) failed. \($0)" } ?? "Restore tested \(Words.moment(test.at)): everything came back", systemImage: test.problem == nil ? "checkmark.shield" : "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(test.problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)).fixedSize(horizontal: false, vertical: true)
             }
             if showsParts || s.trouble != nil {
                 Divider()
@@ -135,6 +140,7 @@ struct PlaceCard: View {
     }
 
     private func headline(_ s: ShellModel.PlaceStatus, _ isHere: Bool) -> String {
+        if model.rehearsing == place.id { return "Trying out a restore…" }
         if s.progress != nil { return s.isVerifying ? "Checking the backup…" : "Backing up everything…" }
         if let trouble = s.trouble { return trouble }
         var parts: [String] = []

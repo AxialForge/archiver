@@ -126,7 +126,7 @@ final class SenderTests: XCTestCase {
         }
         for _ in 0..<2 { // the second opening has nothing to upgrade
             let a = try Archive.open(at: old, key: key)
-            XCTAssertEqual(try a.db.integer("PRAGMA user_version"), 3)
+            XCTAssertEqual(try a.db.integer("PRAGMA user_version"), Archive.schemaVersion)
             XCTAssertEqual(try a.conversations().map(\.title), ["Kept title"])
             XCTAssertEqual(try a.search("old").count, 1)
             XCTAssertEqual(try a.calls().first?.fields, ["ZREAD": "1"])

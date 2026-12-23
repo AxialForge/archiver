@@ -10,14 +10,14 @@ import Observation
 final class AppModel {
     enum Phase: Equatable { case starting, setup, recovery(String), needsKey, failed(String), ready }
     enum Section: String, CaseIterable, Identifiable {
-        case home = "Overview", conversations = "Conversations", calls = "Calls", media = "Media", merge = "Merge", settings = "Settings"
+        case home = "Overview", conversations = "Conversations", media = "Media", large = "Large Files", merge = "Merge", settings = "Settings"
         var id: Self { self }
         var symbol: String {
             switch self {
             case .home: "house"
             case .conversations: "bubble.left.and.bubble.right"
-            case .calls: "phone"
             case .media: "photo.on.rectangle.angled"
+            case .large: "externaldrive"
             case .merge: "arrow.triangle.merge"
             case .settings: "gearshape"
             }
@@ -66,6 +66,8 @@ final class AppModel {
     var callScope = Scope.all
     var labelFilter = LabelFilter.all
     var callLabelFilter = LabelFilter.all
+    /// Which screen of Calls is open.
+    var callPage = CallPage.overview
     /// A call to select and scroll to, from another screen.
     var revealedCall: Int64?
     /// The category being made or changed. A new one is given to `senders`.
@@ -113,7 +115,7 @@ final class AppModel {
     var restore: RestoreModel? { didSet { if let restore { latestRestore = restore } } }
     @ObservationIgnored private(set) var latestRestore: RestoreModel?
 
-    @ObservationIgnored private var reader: ArchiveReader?
+    @ObservationIgnored private(set) var reader: ArchiveReader?
     @ObservationIgnored private(set) var media: MediaReader?
     @ObservationIgnored private let options = LaunchOptions.current
     @ObservationIgnored private var starting: Task<Void, Never>?
@@ -209,6 +211,7 @@ final class AppModel {
         if restore?.isUnderWay != true { restore = nil } // one that has finished still has to be decided on
         names = NameBook()
         hasNames = false
+        serviceFixes.forget()
         // One that is running, or has just finished, is shown again after unlocking.
         if export?.phase == .choosing { export = nil }
         OpenedFiles.removeAll()
@@ -222,7 +225,18 @@ final class AppModel {
     }
 
     /// Everyone who needs the names waits for the same reading of Contacts.
-    private func needNames() async {
+    @ObservationIgnored let serviceFixes = ServiceFixes()
+    /// The service number whose name is being changed.
+    var renaming: ConversationItem?
+    func servicesChanged() async {
+        names.services = serviceFixes.all
+        findable = []
+        await refresh()
+        // The open chat has its name from before.
+        if let id = chat?.item.id { open(conversation: id, force: true) }
+    }
+
+    func needNames() async {
         guard !hasNames else { return }
         if naming == nil { naming = Task { await loadNames(); naming = nil } }
         await naming?.value
@@ -230,7 +244,9 @@ final class AppModel {
     @ObservationIgnored private var naming: Task<Void, Never>?
 
     private func loadNames() async {
-        let book: NameBook = if let home = options.home { .demo(home: home) } else { await .load() }
+        var book: NameBook = if let home = options.home { .demo(home: home) } else { await .load() }
+        book.past = await PastNames.load()
+        book.services = serviceFixes.load()
         // Names that come after locking are not kept, and are read again.
         guard !lock.isLocked else { return }
         hasNames = true
@@ -358,11 +374,16 @@ final class AppModel {
         return Activity(times)
     }
 
+    /// By ID. Read once, until something changes.
+    func searchable() async -> [Int64: ConversationItem] {
+        if findable.isEmpty, let list = try? await reader?.library(sort: .recent, names: names).conversations, !lock.isLocked { findable = list }
+        return Dictionary(findable.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
     func find(_ text: String, limit: Int) async -> [FoundItem] {
         guard phase == .ready, !lock.isLocked else { return [] }
         await needNames()
-        if findable.isEmpty, let list = try? await reader?.library(sort: .recent, names: names).conversations, !lock.isLocked { findable = list }
-        let names = names, byID = Dictionary(findable.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let byID = await searchable(), names = names
         let digits = text.contains(where: \.isLetter) ? "" : text.filter(\.isNumber)
         let chats = findable.filter { c in c.category != .spam && (c.name.localizedStandardContains(text) || digits.count > 2 && c.addresses.contains { $0.filter(\.isNumber).contains(digits) }) }
             .map { FoundItem(.messages, "chat \($0.id)", symbol: $0.isGroup ? "person.2" : "bubble.left.and.bubble.right", title: $0.name, detail: "Conversation, \(Format.count(Int($0.messageCount), "message", "messages"))", date: Date(ms: $0.lastMessageAt), kind: .message, ref: $0.id) }
@@ -383,7 +404,7 @@ final class AppModel {
         return try? await reader?.insightFeed(names: names)
     }
 
-    func reveal(_ kind: InsightFeed.Kind?, _ ref: Int64) { if kind == .call { (section, callScope, callLabelFilter, revealedCall) = (.calls, .all, .all, ref); if library.calls.first(where: { $0.id == ref })?.category == .spam { callScope = .spam } } else { show(conversation: ref) } }
+    func reveal(_ kind: InsightFeed.Kind?, _ ref: Int64) { if kind == .call { revealCall(ref) } else { show(conversation: ref) } }
 
     // MARK: Restoring
 
@@ -463,6 +484,7 @@ final class AppModel {
     /// From another screen: shows the conversation, whatever filter is on.
     func show(conversation id: Int64, at guid: String? = nil) {
         guard let item = conversations.first(where: { $0.id == id }) else { return }
+        AppRoutes.openMessages()
         query = ""
         choices = SearchChoices()
         if !labelFilter.includes(item) { labelFilter = .all }

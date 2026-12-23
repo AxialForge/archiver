@@ -13,18 +13,20 @@ Only for the archives you set up, and always without changing anything.
 | Voicemail | The Phone app's voicemail store, and Contacts, if you allow it, for names |
 | Contacts | Your contacts, through Apple's Contacts permission |
 | Notes | The Notes database and its files, and Voice Memos |
+| Calendar | Your events and reminders, through Apple's Calendar and Reminders permissions |
 
 **Full Disk Access** lets an app read far more than this. macOS has no smaller permission that covers these. The source code is public so anyone can check what is read.
 
 ## What it stores
-- **Four separate archives**, in Archiver's own folder on this Mac. Databases are encrypted with SQLCipher (AES-256), files with AES-256-GCM. Each has its own key.
+- **A separate archive for each applet** (Calls are in the one of Messages), in Archiver's own folder on this Mac. Databases are encrypted with SQLCipher (AES-256), files with AES-256-GCM. Each has its own key.
 - **The keys**, in your login Keychain: one for each archive, and your recovery key.
 - **A key file**, on this Mac and next to every backup. It holds the archives' keys, encrypted (AES-256-GCM) with your recovery key. How many archives there are can be guessed from its size, nothing more. **Only with full encryption.** With the levels *None* and *App lock* the keys are in this file openly, so whoever has the files, or a backup, can read everything.
+- **The words found in pictures and recordings**, in encrypted files on this Mac whose key is in your Keychain. They are not in the backup, and turning the search off in **Settings** deletes them. macOS reads the words on this Mac, and nothing is sent anywhere.
 - **Settings**, in the app's preferences. They hold nothing from the archives.
 - **Backups**, where you put them, encrypted with the same keys. File names, sizes, dates and some counts can be seen without the key.
 
 ## Insights
-Insights works out who you are in touch with, and how often. It does that on this Mac, keeps the result in memory only, and drops it when the app locks or its window closes. It keeps no message text. To leave out spam it uses the same sorting as Messages, which looks at a chat's recent texts, and nothing of that is kept either. The one thing it saves is your corrections to who is who, in a small encrypted file whose key is in your Keychain. That file is not part of the backups.
+Insights works out who you are in touch with, and how often. It does that on this Mac, keeps the result in memory only, and drops it when the app locks or its window closes. It keeps no message text. To leave out spam it uses the same sorting as Messages, which looks at a chat's recent texts, and nothing of that is kept either. The one thing it saves is your corrections to who is who, in a small encrypted file whose key is in your Keychain. A copy goes along with your backup, next to the key file. Your corrections to service numbers are kept the same way.
 
 ## What is not encrypted
 - **Exports.** Anyone who can open the folder can read them.

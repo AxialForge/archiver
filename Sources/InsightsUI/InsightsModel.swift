@@ -74,6 +74,15 @@ public final class InsightsModel {
         let demo = StartOptions.current.demo
         vault = SealedVault(name: "insights", demo: demo)
         file = (demo ?? StartOptions.support).appendingPathComponent("Insights Corrections.sealed")
+        // Read from the file each time, because the app may be locked while it backs up.
+        KeyRing.extras["insights"] = (save: { [vault, file] in
+            guard let key = try? vault.load(), let saved = SealedFile.read(Corrections.self, from: file, key: key) else { return nil }
+            return try? JSONEncoder().encode(saved)
+        }, restore: { [vault, file, weak self] data in
+            guard !FileManager.default.fileExists(atPath: file.path), let saved = try? JSONDecoder().decode(Corrections.self, from: data), let key = try? vault.loadOrMake() else { return }
+            try? SealedFile.write(saved, to: file, key: key)
+            self?.forget()
+        })
     }
 
     /// For the home screen: a few words, nothing to look up.

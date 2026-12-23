@@ -39,7 +39,7 @@ private struct ConversationToolbar: ToolbarContent {
             FilterButton()
             if let chat = model.chat {
                 SafetyButton(chat: chat)
-                Menu("Category", systemImage: "tag") { LabelChoices(senders: chat.item.addresses, current: [chat.item.isLabelChosen ? chat.item.label?.id : nil]) }
+                Menu("Category", systemImage: "tag") { if chat.item.service != nil { ServiceMenu(items: [chat.item]); Divider() }; LabelChoices(senders: chat.item.addresses, current: [chat.item.isLabelChosen ? chat.item.label?.id : nil]) }
                     .help("Category: \(chat.item.label?.name ?? "none")")
             }
             Button("Export", systemImage: "square.and.arrow.up", action: model.exportOpenChat).disabled(model.chat == nil).help("Export this conversation")
@@ -92,6 +92,7 @@ private struct ConversationRows: View {
             if !chosen.isEmpty {
                 SpamButtons(senders: chosen.flatMap(\.addresses), categories: Set(chosen.map(\.category)), hasMark: chosen.contains { $0.mark != nil })
                 LabelMenu(senders: chosen.flatMap(\.addresses), current: chosen.map { $0.isLabelChosen ? $0.label?.id : nil })
+                if chosen.allSatisfy({ $0.service != nil }) { ServiceMenu(items: chosen) }
                 if chosen.count > 1, !chosen.contains(where: \.isGroup) {
                     Divider()
                     Button("Merge \(chosen.count) Conversations…") { model.mergeRequest = chosen }

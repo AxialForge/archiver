@@ -2,12 +2,20 @@ import ArchiverBase
 import MessagesCore
 import Foundation
 
+/// The same reaction from one or more people.
+struct ReactionGroup: Identifiable, Equatable, Sendable {
+    let symbol: String, people: [String], isMine: Bool
+    var id: String { symbol }
+    var spoken: String { "\(symbol) from \(people.formatted(.list(type: .and)))" }
+}
+
 /// One message, ready to draw.
 struct MessageRow: Identifiable, Equatable, Sendable {
     let message: Archive.Message
     let sender: String?       // only in groups
     let quote: String?
-    let reactions: String?
+    let reactions: [ReactionGroup]
+    let notice: String?       // a new name, or somebody who came or went
     let attachments: [Archive.Attachment]
     var day: String?          // set on the first message of a day
     var gap: String?          // set on the first message after a gap in checks
@@ -89,6 +97,10 @@ actor ArchiveReader {
     init(_ archive: Archive) { self.archive = archive }
     nonisolated var archiveID: String { archive.id }
 
+    func savedFiles() throws -> [(sha256: String, size: Int64, name: String, mime: String?)] { try archive.savedFiles() }
+    func messages(withFile sha: String) throws -> [(guid: String, conversation: Int64, sentAt: Int64)] { try archive.messages(withFile: sha) }
+    func largeFiles() throws -> [Archive.LargeFile] { try archive.largeFiles() }
+    func callTimes(since: Int64) throws -> [Int64] { try archive.callTimes(since: since) }
     func activity(since: Int64) throws -> [Int64] { try archive.activity(since: since) }
     func insightFeed(names: NameBook) throws -> InsightFeed {
         var f = try archive.insightFeed()
@@ -119,6 +131,13 @@ actor ArchiveReader {
                 item.service = service.kind
                 if !isContact, c.title == nil, let title = service.title, c.addresses.contains(where: SenderSignal.isAutomated) { (item.number, item.name) = (item.name, title) }
             }
+            // The owner's own word on it comes last.
+            if item.category != .spam, !item.isGroup, let fix = item.addresses.lazy.compactMap({ names.services[Archive.senderKey($0)] }).first, item.service != nil || fix.kind != nil {
+                if let k = fix.kind.flatMap(ServiceKind.init) { item.service = k }
+                if let name = fix.name { (item.number, item.name) = (item.number ?? c.addresses.first.map(Format.phone), name) }
+            }
+            // Whatever is in the categories Services and Security is a service number, also a company in Contacts.
+            if item.service == nil, item.category != .spam, !item.isGroup, let k = item.label?.kind, k == .services || k == .security { item.service = k == .security ? .codes : c.addresses.first.flatMap { try? archive.service(of: $0) } ?? .other }
             return item
         }
         if sort == .name { out.conversations.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
@@ -137,7 +156,7 @@ actor ArchiveReader {
             let sorted = key.flatMap { textLabels[$0] } ?? automatic(.automatic(
                 isContact: isContact, isCompany: c.address.map(names.isCompany) ?? false, isGroup: false, hasContacted: key.map(contacted.contains) ?? false,
                 signal: c.address.map(SenderSignal.isAutomated) == true ? .service : .none))
-            return CallItem(id: c.id, name: c.address.map { names.name(for: $0) ?? c.fields["ZNAME"] ?? Format.phone($0) } ?? c.fields["ZNAME"] ?? "No caller ID",
+            return CallItem(id: c.id, name: c.address.map { names.name(for: $0) ?? names.past[Archive.senderKey($0)] ?? c.fields["ZNAME"] ?? Format.phone($0) } ?? c.fields["ZNAME"] ?? "No caller ID",
                             address: c.address ?? "", number: c.address.map(Format.phone) ?? "", type: Self.typeName(c.kind), direction: c.outgoing ? "Outgoing" : "Incoming",
                             startedAt: c.startedAt, duration: c.duration, result: c.answered ? "Answered" : c.outgoing ? "No answer" : "Missed",
                             isMissed: !c.answered && !c.outgoing,
@@ -199,13 +218,17 @@ actor ArchiveReader {
     }
 
     private func row(_ m: Archive.Message, isGroup: Bool, names: NameBook) throws -> MessageRow {
-        let reactions = try archive.reactions(to: m.guid).map {
-            "\($0.reactionSymbol) from \($0.isFromMe ? "me" : names.label(for: $0.sender ?? "someone"))"
+        var reactions: [ReactionGroup] = []
+        for r in try archive.reactions(to: m.guid) {
+            let who = r.isFromMe ? "you" : r.sender.map(names.label(for:)) ?? "someone"
+            if let i = reactions.firstIndex(where: { $0.symbol == r.reactionSymbol }) {
+                reactions[i] = ReactionGroup(symbol: r.reactionSymbol, people: reactions[i].people + [who], isMine: reactions[i].isMine || r.isFromMe)
+            } else { reactions.append(ReactionGroup(symbol: r.reactionSymbol, people: [who], isMine: r.isFromMe)) }
         }
         let quoted = try m.replyTo.flatMap { try archive.message(guid: $0) }
         return MessageRow(message: m, sender: isGroup && !m.isFromMe ? names.label(for: m.sender ?? "Unknown") : nil,
                           quote: quoted.map { $0.text.isEmpty ? "Attachment" : $0.text },
-                          reactions: reactions.isEmpty ? nil : reactions.joined(separator: ", "),
+                          reactions: reactions, notice: m.notice(label: names.label(for:)),
                           attachments: try archive.attachments(for: m.guid).filter { !$0.isLinkPreviewPart })
     }
 

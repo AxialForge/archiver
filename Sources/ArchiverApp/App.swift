@@ -28,8 +28,9 @@ struct ArchiverApp: App {
                     Button("Search Everything") { delegate.search() }.keyboardShortcut("f", modifiers: [.command, .shift])
                     Button("Home") { delegate.show(.home) }.keyboardShortcut("0")
                     ForEach(Array(ArchiveKind.allCases.enumerated()), id: \.element) { n, kind in
-                        Button(kind.title) { delegate.show(.archive(kind)) }.keyboardShortcut(KeyEquivalent(Character("\(n + 1)")))
+                        Button(kind.title) { delegate.show(.archive(kind)) }.keyboardShortcut(KeyEquivalent(kind == .calendar ? "8" : Character("\(n + 1)")))
                     }
+                    Button("Calls") { delegate.show(.calls) }.keyboardShortcut("7")
                     Button("Insights") { delegate.show(.insights) }.keyboardShortcut("6")
                     Button("Backup") { delegate.show(.backups) }.keyboardShortcut("5")
                     Divider()
@@ -106,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, @pre
         timer.tolerance = 10
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        Rehearsal.removeLeftovers()
 
         let event = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
@@ -133,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, @pre
         return .terminateLater
     }
 
-    func applicationWillTerminate(_ notification: Notification) { model.sections.forEach { $0.removeOpenedFiles() } }
+    func applicationWillTerminate(_ notification: Notification) { model.words.stop(); model.sections.forEach { $0.removeOpenedFiles() } }
 
     // MARK: The window
 

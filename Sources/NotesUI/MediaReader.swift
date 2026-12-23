@@ -16,7 +16,7 @@ actor MediaReader {
 
     func forgetThumbnails() { cache.removeAllObjects() }
 
-    private func whole(_ sha256: String, size: Int64) -> Data? {
+    func whole(_ sha256: String, size: Int64) -> Data? {
         var data = Data()
         data.reserveCapacity(Int(size))
         return (try? archive.media.read(sha256) { data.append($0) }) == nil ? nil : data

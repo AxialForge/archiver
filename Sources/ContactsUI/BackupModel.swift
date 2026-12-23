@@ -189,6 +189,36 @@ final class BackupModel {
         await read(id)
     }
 
+    /// A practice restore. The key comes from the file next to the backup, as it would on a new Mac.
+    func rehearse(_ id: UUID) async -> Rehearsal? {
+        guard running == nil, let d = destinations.first(where: { $0.id == id }), d.isReachable, let mine = archiveID else { return nil }
+        running = Running(id: id, work: .verify, done: 0)
+        stop.clear()
+        await BackupTurn.shared.take()
+        defer { BackupTurn.shared.pass(); running = nil }
+        let url = d.url, stop = stop, own = KeyRing.shared.backupKey(for: mine, near: BackupLayout.folders(in: url))
+        let started = Date(), result = await Task.detached(priority: .utility) { [weak self] () -> Rehearsal? in
+            let folder = Rehearsal.folder()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            do {
+                guard let set = BackupLayout.folders(in: url).flatMap(BackupSet.all).first(where: { $0.archiveID == mine }), let point = set.snapshots().first else { return nil }
+                guard let own, let key = try? MasterKey(recoveryKey: own) else { return Rehearsal(items: 0, problem: "The key file next to the backup does not open it.") }
+                guard Rehearsal.hasRoom(for: set.size()) else { return nil }
+                let r = try Restorer(set, key: key)
+                r.isCancelled = { stop.isSet }
+                r.progress = { done, total in Task { @MainActor in self?.report(Double(done) / Double(max(total, 1))) } }
+                let result = try r.restore(point, to: folder)
+                return .judge(items: result.contacts, expected: point.contacts, lost: result.lostPhotos, missing: point.missingPhotos)
+            } catch is Cancelled { return nil } catch {
+                // Unplugged halfway says nothing about the backup.
+                return FileManager.default.fileExists(atPath: url.path) ? Rehearsal(items: 0, problem: "\(error)") : nil
+            }
+        }.value
+        // Every file of the newest restore point was read and opened. No check says more than that.
+        if let result, result.problem == nil { change(id) { $0.verifiedAt = started } }
+        return result
+    }
+
     func verify(_ id: UUID) async {
         guard running == nil, let d = destinations.first(where: { $0.id == id }) else { return }
         problem = nil

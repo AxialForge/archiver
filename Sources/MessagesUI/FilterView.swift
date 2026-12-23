@@ -92,7 +92,7 @@ struct GalleryView: View {
                 Text("All types").tag(SearchFilter.Kind?.none)
                 ForEach([SearchFilter.Kind.photo, .video, .audio, .file], id: \.self) { Text($0.title).tag(Optional($0)) }
             }
-            .pickerStyle(.menu).help("Spam is left out")
+            .pickerStyle(.menu).accessibilityLabel("Type").help("Spam is left out")
         }
         // Again after a check has added something.
         .task(id: [kind?.rawValue ?? "", "\(model.status?.mediaFiles ?? 0)"]) {
