@@ -29,6 +29,7 @@ Set up only the ones you want. Each is a separate encrypted archive, so one can 
 
 ## What it does
 - **Archives by itself** from the menu bar, after sleep and at login. Checks only add.
+- **Sorts service numbers** in Messages: codes, bills, deliveries, reminders and offers, with names instead of digits.
 - **Finds it again:** one search across everything. Play, compare earlier versions, export.
 - **Tells you whether everything is safe:** archived, backed up, and recoverable.
 - **One backup of everything,** in the places you choose. It checks the backup, repairs it, and brings it all back on a new Mac.

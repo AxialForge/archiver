@@ -1,6 +1,6 @@
 # Changes
 
-## 0.3.0 (not released yet)
+## 0.3.0
 - Messages sorts service numbers by itself: codes, money, deliveries, appointments, offers and others. It shows the name a short number gives itself, next to the number.
 - They can be kept out of Conversations.
 
